@@ -1,0 +1,279 @@
+import React, { useEffect, useRef } from 'react';
+import { sortQuizStandings, type QuizBattleState, type QuizQuestionCategory } from '../../game/quiz';
+import { PLAYER_PALETTE, type RoomSnapshot, type UserProfile } from '../../game/types';
+import { GeometricAvatar, PlayerShapeMarker } from '../SvgIcons';
+import { PaperCard, TurnTimerBar } from '../UIPrimitives';
+import { soundEngine } from '../../utils/sound';
+
+const CATEGORY_LABELS: Record<QuizQuestionCategory, string> = {
+  math: 'Tính nhẩm nhanh',
+  knowledge: 'Kiến thức chung',
+  flag: 'Nhận diện Quốc kỳ',
+  capital: 'Thủ đô thế giới',
+};
+
+export const QuizBattleView: React.FC<{
+  room: RoomSnapshot;
+  me: UserProfile;
+  onAction: (payload: Record<string, unknown>) => void;
+}> = ({ room, me, onAction }) => {
+  const state = room.gameState as QuizBattleState;
+  const question = state.questions[state.currentIndex];
+  const myState = state.players[me.id];
+  const prevPhaseRef = useRef(state.phase);
+
+  useEffect(() => {
+    if (state.phase === 'reveal' && prevPhaseRef.current === 'question') {
+      if (myState?.lastCorrect) {
+        soundEngine.playPaperTap(1.3);
+      } else {
+        soundEngine.playHit(false);
+      }
+    }
+    prevPhaseRef.current = state.phase;
+  }, [state.phase, myState?.lastCorrect]);
+
+  const canAnswer =
+    room.status === 'playing' &&
+    state.phase === 'question' &&
+    Boolean(myState?.alive) &&
+    myState?.lastAnswerIndex === null;
+
+  const chooseOption = (optionIndex: number) => {
+    if (!canAnswer) return;
+    soundEngine.playSoftClick();
+    onAction({ optionIndex });
+  };
+
+  // Keyboard shortcuts 1, 2, 3, 4
+  useEffect(() => {
+    if (!canAnswer) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (['1', '2', '3', '4'].includes(e.key)) {
+        chooseOption(Number(e.key) - 1);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [canAnswer, onAction]);
+
+  if (!question) return null;
+
+  const activePlayers = Object.values(state.players).filter((p) => p.alive);
+  const answeredCount = activePlayers.filter((p) => p.lastAnswerIndex !== null).length;
+
+  const sortedStandings = sortQuizStandings(Object.values(state.players));
+  const playerMap = new Map(room.players.map((p) => [p.id, p]));
+  const maxPoints = Math.max(1000, sortedStandings[0]?.points ?? 1000);
+
+  return (
+    <div className="max-w-4xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5 animate-screen-in">
+      {/* Live Speed-Points Leaderboard */}
+      <div className={`grid gap-3 ${room.players.length === 2 ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3'}`}>
+        {sortedStandings.map((ps, rankIdx) => {
+          const p = playerMap.get(ps.playerId);
+          if (!p) return null;
+          const color = PLAYER_PALETTE[p.slotIndex % PLAYER_PALETTE.length].cssVar;
+          const pct = Math.max(0, Math.min(100, Math.round((ps.points / maxPoints) * 100)));
+          const hasAnswered = ps.lastAnswerIndex !== null;
+
+          return (
+            <PaperCard key={p.id} className="relative p-3.5 space-y-2" elevated={p.id === me.id}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="font-mono-num text-xs font-bold shrink-0"
+                    style={{ color: rankIdx === 0 ? color : 'var(--text-muted)' }}
+                  >
+                    #{rankIdx + 1}
+                  </span>
+                  {room.players.length === 2 ? (
+                    <GeometricAvatar avatarId={p.avatarId} size={30} accentColor={color} />
+                  ) : (
+                    <PlayerShapeMarker slotIndex={p.slotIndex} size={10} />
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-xs sm:text-sm font-bold truncate" style={{ color: 'var(--text)' }}>
+                      {p.nickname}
+                      {p.id === me.id ? ' (Bạn)' : ''}
+                    </div>
+                    <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      {state.phase === 'question'
+                        ? hasAnswered
+                          ? 'Đã chốt đáp án'
+                          : 'Đang suy nghĩ...'
+                        : ps.streak >= 2
+                          ? `Chuỗi ${ps.streak} đúng`
+                          : `${ps.correctCount} câu đúng`}
+                    </div>
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="font-mono-num text-base font-bold leading-tight" style={{ color: 'var(--text)' }}>
+                    {ps.points}
+                  </div>
+                  <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                    điểm
+                  </div>
+                </div>
+              </div>
+
+              <div
+                className="w-full h-1.5 overflow-hidden"
+                style={{ backgroundColor: 'var(--bg)', borderRadius: '999px' }}
+              >
+                <div
+                  className="h-full transition-all duration-300"
+                  style={{ width: `${pct}%`, backgroundColor: color }}
+                />
+              </div>
+
+              {state.phase === 'reveal' && ps.lastPointsEarned > 0 && (
+                <span
+                  key={`${state.currentIndex}-${ps.playerId}`}
+                  className="absolute -top-2.5 right-3 px-1.5 py-0.5 text-xs font-mono-num font-bold animate-float-damage pointer-events-none"
+                  style={{
+                    backgroundColor: 'var(--success-soft)',
+                    color: 'var(--success)',
+                    borderRadius: '4px',
+                  }}
+                >
+                  +{ps.lastPointsEarned}
+                </span>
+              )}
+            </PaperCard>
+          );
+        })}
+      </div>
+
+      {/* Question Paper Card */}
+      <PaperCard className="p-6 sm:p-8 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+          <span>
+            Câu {state.currentIndex + 1}/{state.totalQuestions ?? state.questions.length} ·{' '}
+            <strong style={{ color: 'var(--text)' }}>{CATEGORY_LABELS[question.category]}</strong>
+          </span>
+          <span className="font-mono-num">
+            {state.phase === 'question'
+              ? `Đã trả lời: ${answeredCount}/${activePlayers.length}`
+              : 'Tổng kết câu hỏi'}
+          </span>
+        </div>
+
+        {/* Flag visual placed cleanly above the question prompt */}
+        {question.flagImage && (
+          <div className="flex justify-center pt-1">
+            <div
+              className="p-2 border inline-flex items-center justify-center overflow-hidden"
+              style={{
+                backgroundColor: 'var(--bg)',
+                borderColor: 'var(--border-strong)',
+                borderRadius: 'var(--radius)',
+                boxShadow: 'var(--shadow)',
+              }}
+            >
+              <img
+                src={question.flagImage}
+                alt="Quốc kỳ câu hỏi"
+                draggable={false}
+                className="h-28 sm:h-36 w-auto max-w-[260px] object-contain select-none"
+                style={{ borderRadius: '4px' }}
+              />
+            </div>
+          </div>
+        )}
+
+        <h2
+          className="text-xl sm:text-2xl font-bold tracking-tight text-center py-1 leading-snug"
+          style={{ color: 'var(--text)' }}
+        >
+          {question.prompt}
+        </h2>
+
+        <TurnTimerBar
+          deadline={state.questionDeadline}
+          totalSec={state.timePerQSec}
+          active={state.phase === 'question' && room.status === 'playing'}
+          label={
+            state.phase === 'reveal'
+              ? 'Chuẩn bị sang câu tiếp theo...'
+              : 'Đúng càng nhanh điểm càng cao (hết giờ hoặc tất cả trả lời xong mới qua câu)'
+          }
+        />
+
+        {/* 4 Answer buttons with 1-2-3-4 shortcuts */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          {question.options.map((opt, idx) => {
+            const isSelected = myState?.lastAnswerIndex === idx;
+            const isCorrect = idx === question.correctIndex;
+            const revealed = state.phase === 'reveal' || state.phase === 'finished';
+
+            let borderColor = 'var(--border-strong)';
+            let bgColor = 'var(--bg)';
+            let textColor = 'var(--text)';
+
+            if (revealed) {
+              if (isCorrect) {
+                borderColor = 'var(--success)';
+                bgColor = 'var(--success-soft)';
+                textColor = 'var(--success)';
+              } else if (isSelected && !isCorrect) {
+                borderColor = 'var(--danger)';
+                bgColor = 'var(--danger-soft)';
+                textColor = 'var(--danger)';
+              }
+            } else if (isSelected) {
+              borderColor = 'var(--accent)';
+              bgColor = 'var(--accent-soft)';
+            }
+
+            return (
+              <button
+                key={idx}
+                type="button"
+                disabled={!canAnswer}
+                onClick={() => chooseOption(idx)}
+                aria-label={`Đáp án ${idx + 1}: ${opt}`}
+                className="p-4 border text-left flex items-center gap-3.5 cursor-pointer disabled:cursor-default transition-all hover:opacity-90 active:scale-[0.99]"
+                style={{
+                  backgroundColor: bgColor,
+                  borderColor,
+                  color: textColor,
+                  borderRadius: 'var(--radius-sm)',
+                }}
+              >
+                <span
+                  className="w-7 h-7 shrink-0 flex items-center justify-center font-mono-num text-xs font-bold border"
+                  style={{
+                    backgroundColor: 'var(--surface)',
+                    borderColor: 'var(--border-strong)',
+                    color: 'var(--text)',
+                    borderRadius: '4px',
+                  }}
+                >
+                  {idx + 1}
+                </span>
+                <span className="text-sm sm:text-base font-semibold leading-snug">{opt}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Status feedback */}
+        <div className="min-h-[20px] text-center text-xs" aria-live="polite" style={{ color: 'var(--text-muted)' }}>
+          {state.phase === 'question' && myState?.lastAnswerIndex !== null && (
+            <span>Đã chốt đáp án — đồng hồ vẫn đếm ngược cho đến khi mọi người trả lời xong hoặc hết giờ...</span>
+          )}
+          {state.phase === 'reveal' && (
+            <span style={{ color: myState?.lastCorrect ? 'var(--success)' : 'var(--danger)' }}>
+              {myState?.lastCorrect
+                ? `Chính xác! +${myState.lastPointsEarned} điểm (${((myState.lastResponseMs ?? 0) / 1000).toFixed(2)}s).`
+                : `Chưa chính xác (+0 điểm) — đáp án đúng là "${question.options[question.correctIndex]}".`}
+            </span>
+          )}
+        </div>
+      </PaperCard>
+    </div>
+  );
+};

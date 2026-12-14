@@ -1,0 +1,6 @@
+{
+  "name": "Sân Giấy",
+  "description": "Đấu trường game đối kháng trực tuyến phong cách Paper Minimal — hỗ trợ ghép trận nhanh, phòng riêng đa người chơi và AI 3 cấp độ.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

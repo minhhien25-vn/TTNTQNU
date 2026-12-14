@@ -1,0 +1,370 @@
+import type { AIDifficulty } from './types.ts';
+
+export type C4Cell = 0 | 1 | 2; // 0 empty, 1 player 0, 2 player 1
+
+export interface Connect4State {
+  cols: number;
+  rows: number;
+  board: C4Cell[]; // row-major: r * cols + c (row 0 = top, row rows-1 = bottom)
+  currentTurn: 0 | 1;
+  lastMove: { row: number; col: number } | null;
+  winningCells: Array<{ row: number; col: number }> | null;
+  winnerSlot: 0 | 1 | -1 | null;
+  turnDeadline: number;
+  turnTimeSec: number;
+  moveCount: number;
+}
+
+export function createConnect4State(
+  cols = 7,
+  rows = 6,
+  turnTimeSec = 20,
+  now = Date.now(),
+  startingSlot: 0 | 1 = 0
+): Connect4State {
+  return {
+    cols,
+    rows,
+    board: new Array<C4Cell>(cols * rows).fill(0),
+    currentTurn: startingSlot,
+    lastMove: null,
+    winningCells: null,
+    winnerSlot: null,
+    turnDeadline: now + turnTimeSec * 1000,
+    turnTimeSec,
+    moveCount: 0,
+  };
+}
+
+export function findDropRow(board: C4Cell[], cols: number, rows: number, col: number): number {
+  if (col < 0 || col >= cols) return -1;
+  for (let r = rows - 1; r >= 0; r--) {
+    if (board[r * cols + col] === 0) return r;
+  }
+  return -1;
+}
+
+const C4_DIRS: Array<[number, number]> = [
+  [0, 1],
+  [1, 0],
+  [1, 1],
+  [1, -1],
+];
+
+export function checkConnect4Win(
+  board: C4Cell[],
+  cols: number,
+  rows: number,
+  row: number,
+  col: number
+): Array<{ row: number; col: number }> | null {
+  const mark = board[row * cols + col];
+  if (!mark) return null;
+
+  for (const [dr, dc] of C4_DIRS) {
+    const line: Array<{ row: number; col: number }> = [{ row, col }];
+
+    let r = row + dr;
+    let c = col + dc;
+    while (r >= 0 && r < rows && c >= 0 && c < cols && board[r * cols + c] === mark) {
+      line.push({ row: r, col: c });
+      r += dr;
+      c += dc;
+    }
+
+    r = row - dr;
+    c = col - dc;
+    while (r >= 0 && r < rows && c >= 0 && c < cols && board[r * cols + c] === mark) {
+      line.unshift({ row: r, col: c });
+      r -= dr;
+      c -= dc;
+    }
+
+    if (line.length >= 4) {
+      return line;
+    }
+  }
+  return null;
+}
+
+export function applyConnect4Move(
+  state: Connect4State,
+  slot: 0 | 1,
+  col: number,
+  now = Date.now()
+): Connect4State | null {
+  if (state.winnerSlot !== null) return null;
+  if (state.currentTurn !== slot) return null;
+
+  const row = findDropRow(state.board, state.cols, state.rows, col);
+  if (row === -1) return null;
+
+  const nextBoard = [...state.board];
+  nextBoard[row * state.cols + col] = slot === 0 ? 1 : 2;
+  const moveCount = state.moveCount + 1;
+
+  const winningCells = checkConnect4Win(nextBoard, state.cols, state.rows, row, col);
+  let winnerSlot: 0 | 1 | -1 | null = null;
+  if (winningCells) {
+    winnerSlot = slot;
+  } else if (moveCount >= state.cols * state.rows) {
+    winnerSlot = -1;
+  }
+
+  const nextTurn: 0 | 1 = slot === 0 ? 1 : 0;
+
+  return {
+    ...state,
+    board: nextBoard,
+    lastMove: { row, col },
+    winningCells,
+    winnerSlot,
+    currentTurn: winnerSlot === null ? nextTurn : state.currentTurn,
+    turnDeadline: now + state.turnTimeSec * 1000,
+    moveCount,
+  };
+}
+
+function getOrderedValidCols(board: C4Cell[], cols: number): number[] {
+  const center = Math.floor(cols / 2);
+  const order: number[] = [];
+  for (let offset = 0; offset <= center; offset++) {
+    const right = center + offset;
+    if (right < cols && board[right] === 0) order.push(right);
+    if (offset > 0) {
+      const left = center - offset;
+      if (left >= 0 && board[left] === 0) order.push(left);
+    }
+  }
+  return order;
+}
+
+function scoreWindow(window: C4Cell[], aiMark: C4Cell, oppMark: C4Cell): number {
+  let ai = 0;
+  let opp = 0;
+  let empty = 0;
+  for (const c of window) {
+    if (c === aiMark) ai++;
+    else if (c === oppMark) opp++;
+    else empty++;
+  }
+  if (ai === 4) return 10000;
+  if (ai === 3 && empty === 1) return 18;
+  if (ai === 2 && empty === 2) return 4;
+  if (opp === 3 && empty === 1) return -24;
+  if (opp === 2 && empty === 2) return -3;
+  return 0;
+}
+
+function evaluateC4Board(board: C4Cell[], cols: number, rows: number, aiMark: C4Cell): number {
+  const oppMark: C4Cell = aiMark === 1 ? 2 : 1;
+  let score = 0;
+
+  // Center column preference
+  const centerCol = Math.floor(cols / 2);
+  for (let r = 0; r < rows; r++) {
+    if (board[r * cols + centerCol] === aiMark) score += 6;
+    else if (board[r * cols + centerCol] === oppMark) score -= 5;
+  }
+
+  // Horizontal
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c <= cols - 4; c++) {
+      score += scoreWindow(
+        [
+          board[r * cols + c],
+          board[r * cols + c + 1],
+          board[r * cols + c + 2],
+          board[r * cols + c + 3],
+        ],
+        aiMark,
+        oppMark
+      );
+    }
+  }
+
+  // Vertical
+  for (let c = 0; c < cols; c++) {
+    for (let r = 0; r <= rows - 4; r++) {
+      score += scoreWindow(
+        [
+          board[r * cols + c],
+          board[(r + 1) * cols + c],
+          board[(r + 2) * cols + c],
+          board[(r + 3) * cols + c],
+        ],
+        aiMark,
+        oppMark
+      );
+    }
+  }
+
+  // Diagonal down-right
+  for (let r = 0; r <= rows - 4; r++) {
+    for (let c = 0; c <= cols - 4; c++) {
+      score += scoreWindow(
+        [
+          board[r * cols + c],
+          board[(r + 1) * cols + c + 1],
+          board[(r + 2) * cols + c + 2],
+          board[(r + 3) * cols + c + 3],
+        ],
+        aiMark,
+        oppMark
+      );
+    }
+  }
+
+  // Diagonal up-right
+  for (let r = 3; r < rows; r++) {
+    for (let c = 0; c <= cols - 4; c++) {
+      score += scoreWindow(
+        [
+          board[r * cols + c],
+          board[(r - 1) * cols + c + 1],
+          board[(r - 2) * cols + c + 2],
+          board[(r - 3) * cols + c + 3],
+        ],
+        aiMark,
+        oppMark
+      );
+    }
+  }
+
+  return score;
+}
+
+function alphaBetaC4(
+  board: C4Cell[],
+  cols: number,
+  rows: number,
+  depth: number,
+  alpha: number,
+  beta: number,
+  maximizing: boolean,
+  aiMark: C4Cell
+): number {
+  const oppMark: C4Cell = aiMark === 1 ? 2 : 1;
+  const validCols = getOrderedValidCols(board, cols);
+  if (validCols.length === 0) return 0;
+  if (depth === 0) return evaluateC4Board(board, cols, rows, aiMark);
+
+  if (maximizing) {
+    let best = -Infinity;
+    for (const col of validCols) {
+      const row = findDropRow(board, cols, rows, col);
+      board[row * cols + col] = aiMark;
+      let val: number;
+      if (checkConnect4Win(board, cols, rows, row, col)) {
+        val = 100000 + depth * 100;
+      } else {
+        val = alphaBetaC4(board, cols, rows, depth - 1, alpha, beta, false, aiMark);
+      }
+      board[row * cols + col] = 0;
+      if (val > best) best = val;
+      if (best > alpha) alpha = best;
+      if (alpha >= beta) break;
+    }
+    return best;
+  } else {
+    let best = Infinity;
+    for (const col of validCols) {
+      const row = findDropRow(board, cols, rows, col);
+      board[row * cols + col] = oppMark;
+      let val: number;
+      if (checkConnect4Win(board, cols, rows, row, col)) {
+        val = -100000 - depth * 100;
+      } else {
+        val = alphaBetaC4(board, cols, rows, depth - 1, alpha, beta, true, aiMark);
+      }
+      board[row * cols + col] = 0;
+      if (val < best) best = val;
+      if (best < beta) beta = best;
+      if (alpha >= beta) break;
+    }
+    return best;
+  }
+}
+
+export function pickConnect4AIMove(
+  state: Connect4State,
+  aiSlot: 0 | 1,
+  difficulty: AIDifficulty,
+  rng: () => number = Math.random
+): number {
+  const validCols = getOrderedValidCols(state.board, state.cols);
+  if (validCols.length === 0) return 0;
+  if (validCols.length === 1) return validCols[0];
+
+  const aiMark: C4Cell = aiSlot === 0 ? 1 : 2;
+  const oppMark: C4Cell = aiSlot === 0 ? 2 : 1;
+  const board = [...state.board];
+
+  if (difficulty === 'easy') {
+    // Easy: takes obvious win 60%, prefers center columns, misses deeper traps
+    if (rng() < 0.6) {
+      for (const col of validCols) {
+        const row = findDropRow(board, state.cols, state.rows, col);
+        board[row * state.cols + col] = aiMark;
+        const win = checkConnect4Win(board, state.cols, state.rows, row, col);
+        board[row * state.cols + col] = 0;
+        if (win) return col;
+      }
+    }
+    if (rng() < 0.45) {
+      for (const col of validCols) {
+        const row = findDropRow(board, state.cols, state.rows, col);
+        board[row * state.cols + col] = oppMark;
+        const oppWin = checkConnect4Win(board, state.cols, state.rows, row, col);
+        board[row * state.cols + col] = 0;
+        if (oppWin) return col;
+      }
+    }
+    // Weighted toward center (validCols is already center-ordered)
+    const idx = Math.min(validCols.length - 1, Math.floor(Math.pow(rng(), 1.6) * validCols.length));
+    return validCols[idx];
+  }
+
+  // Immediate win check
+  for (const col of validCols) {
+    const row = findDropRow(board, state.cols, state.rows, col);
+    board[row * state.cols + col] = aiMark;
+    const win = checkConnect4Win(board, state.cols, state.rows, row, col);
+    board[row * state.cols + col] = 0;
+    if (win) return col;
+  }
+
+  // Immediate block check
+  for (const col of validCols) {
+    const row = findDropRow(board, state.cols, state.rows, col);
+    board[row * state.cols + col] = oppMark;
+    const oppWin = checkConnect4Win(board, state.cols, state.rows, row, col);
+    board[row * state.cols + col] = 0;
+    if (oppWin) return col;
+  }
+
+  const depth = difficulty === 'medium' ? 4 : 6;
+  let bestCol = validCols[0];
+  let bestScore = -Infinity;
+
+  for (const col of validCols) {
+    const row = findDropRow(board, state.cols, state.rows, col);
+    board[row * state.cols + col] = aiMark;
+    const score = alphaBetaC4(
+      board,
+      state.cols,
+      state.rows,
+      depth - 1,
+      -Infinity,
+      Infinity,
+      false,
+      aiMark
+    );
+    board[row * state.cols + col] = 0;
+    if (score > bestScore) {
+      bestScore = score;
+      bestCol = col;
+    }
+  }
+  return bestCol;
+}

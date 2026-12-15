@@ -197,7 +197,7 @@ test('Server WebSocket: rejects spoofed/invalid token, sanitizes Quiz answers & 
     }).gameState;
     assert.equal(quizState.questions.length, 1, 'Future quiz questions must be hidden');
     assert.equal(quizState.questions[0].correctIndex, -1, 'Current correctIndex must be hidden during question phase');
-    assert.equal(quizState.totalQuestions, 10);
+    assert.equal(quizState.totalQuestions, 15);
 
     // Leave Quiz room (only bot remains -> room must be cleaned up immediately!)
     c1.ws.send(JSON.stringify({ type: 'room_leave' }));

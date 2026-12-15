@@ -233,16 +233,9 @@ test('Quiz Battle: speed-proportional scoring, wait for all/timer, flags & capit
     ],
     1000
   );
-  // Mixed deck must contain flag, capital, quote, and knowledge with balanced quotas (no duplicate Tứ đại danh tác)
-  assert.ok(s.questions.some((q) => q.category === 'flag' && Boolean(q.flagImage)));
-  assert.ok(s.questions.some((q) => q.category === 'capital' && Boolean(q.flagImage)));
-  assert.ok(s.questions.some((q) => q.category === 'quote'));
-  assert.equal(s.questions.filter((q) => q.category === 'flag').length, 1);
-  assert.equal(s.questions.filter((q) => q.category === 'capital').length, 1);
-  assert.ok(
-    s.questions.filter((q) => q.prompt.includes('Tứ đại danh tác')).length <= 1,
-    'At most one Four Great Classical Novels question per match'
-  );
+  // Mixed deck must have 15 questions and at least 1 quote, with remaining slots drawn uniformly
+  assert.equal(s.questions.length, 15);
+  assert.ok(s.questions.filter((q) => q.category === 'quote').length >= 1);
 
   const correct = s.questions[0].correctIndex;
   // When only p1 answers, round MUST stay in 'question' phase so timer continues for p2

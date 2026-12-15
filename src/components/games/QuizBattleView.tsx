@@ -8,6 +8,7 @@ import { soundEngine } from '../../utils/sound';
 const CATEGORY_LABELS: Record<QuizQuestionCategory, string> = {
   math: 'Tính nhẩm nhanh',
   knowledge: 'Kiến thức chung',
+  quote: 'Danh ngôn & Tác giả',
   flag: 'Nhận diện Quốc kỳ',
   capital: 'Thủ đô thế giới',
 };
@@ -186,12 +187,41 @@ export const QuizBattleView: React.FC<{
           </div>
         )}
 
-        <h2
-          className="text-xl sm:text-2xl font-bold tracking-tight text-center py-1 leading-snug"
-          style={{ color: 'var(--text)' }}
-        >
-          {question.prompt}
-        </h2>
+        {(() => {
+          const lines = question.prompt.split('\n');
+          if (lines.length === 1) {
+            return (
+              <h2
+                className="text-xl sm:text-2xl font-bold tracking-tight text-center py-1 leading-snug"
+                style={{ color: 'var(--text)' }}
+              >
+                {question.prompt}
+              </h2>
+            );
+          }
+          const hasSubtitle = lines.length >= 3;
+          const quoteLine = lines[0];
+          const viLine = hasSubtitle ? lines[1] : null;
+          const askLine = lines[lines.length - 1];
+          return (
+            <div className="text-center py-1 space-y-2">
+              <h2
+                className="text-lg sm:text-xl font-bold tracking-tight leading-snug"
+                style={{ color: 'var(--text)' }}
+              >
+                {quoteLine}
+              </h2>
+              {viLine && (
+                <p className="text-sm sm:text-base italic leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                  {viLine}
+                </p>
+              )}
+              <p className="text-sm sm:text-base font-semibold pt-0.5" style={{ color: 'var(--text)' }}>
+                {askLine}
+              </p>
+            </div>
+          );
+        })()}
 
         <TurnTimerBar
           deadline={state.questionDeadline}

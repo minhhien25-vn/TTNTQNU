@@ -1,5 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
-import type { TypingRaceState } from '../../game/typing';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  getStageBaseOffset,
+  type TypingPassage,
+  type TypingRaceState,
+} from '../../game/typing';
 import { PLAYER_PALETTE, type RoomSnapshot, type UserProfile } from '../../game/types';
 import { GeometricAvatar, PlayerShapeMarker } from '../SvgIcons';
 import { PaperCard } from '../UIPrimitives';
@@ -14,6 +18,22 @@ export const TypingRaceView: React.FC<{
   const state = room.gameState as TypingRaceState;
   const inputRef = useRef<HTMLInputElement | null>(null);
 
+  const passages: TypingPassage[] = useMemo(() => {
+    if (state.passages && state.passages.length > 0) return state.passages;
+    return [
+      {
+        kind: state.passageKind,
+        lines: state.lines,
+        text: state.text,
+        author: state.author,
+      },
+    ];
+  }, [state.passages, state.passageKind, state.lines, state.text, state.author]);
+
+  const totalStages = passages.length;
+  const myStats = state.players[me.id];
+
+  const [stageIdx, setStageIdx] = useState(0);
   const [typed, setTyped] = useState('');
   const [totalKeystrokes, setTotalKeystrokes] = useState(0);
   const [errorCount, setErrorCount] = useState(0);
@@ -30,12 +50,25 @@ export const TypingRaceView: React.FC<{
 
   // Reset local typing state on new round & focus input immediately
   useEffect(() => {
+    const initialStage = myStats?.stageIndex ?? 0;
+    setStageIdx(initialStage);
     setTyped('');
-    setTotalKeystrokes(0);
-    setErrorCount(0);
+    setTotalKeystrokes(myStats?.totalKeystrokes ?? 0);
+    setErrorCount(myStats?.errorCount ?? 0);
     lastCountdownBeepRef.current = -1;
     inputRef.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [room.roundNumber, state.text]);
+
+  // If reconnected mid-match and server is ahead of local stage, sync forward cleanly
+  useEffect(() => {
+    if (myStats && myStats.stageIndex > stageIdx) {
+      setStageIdx(myStats.stageIndex);
+      setTyped('');
+      setTotalKeystrokes((prev) => Math.max(prev, myStats.totalKeystrokes));
+      setErrorCount((prev) => Math.max(prev, myStats.errorCount));
+    }
+  }, [myStats, stageIdx]);
 
   // Countdown tick (synchronized with server clock offset)
   useEffect(() => {
@@ -62,7 +95,7 @@ export const TypingRaceView: React.FC<{
     if (room.status === 'playing') {
       inputRef.current?.focus();
     }
-  }, [isStarted, room.status]);
+  }, [isStarted, room.status, stageIdx]);
 
   useEffect(() => {
     if (room.status !== 'playing') return;
@@ -81,34 +114,48 @@ export const TypingRaceView: React.FC<{
     return () => window.removeEventListener('keydown', onGlobalKeyDown);
   }, [room.status]);
 
-  // Compute longest matching prefix against target passage
+  const allCompleted = stageIdx >= totalStages;
+  const activeStageIdx = Math.min(stageIdx, totalStages - 1);
+  const currentPassage = passages[activeStageIdx];
+  const currentTarget = currentPassage.text;
+  const stageBaseOffset = getStageBaseOffset(passages, activeStageIdx);
+
+  // Compute longest matching prefix against current stage quote
   let correctPrefix = 0;
-  while (
-    correctPrefix < typed.length &&
-    correctPrefix < state.text.length &&
-    typed[correctPrefix] === state.text[correctPrefix]
-  ) {
-    correctPrefix++;
+  if (!allCompleted) {
+    while (
+      correctPrefix < typed.length &&
+      correctPrefix < currentTarget.length &&
+      typed[correctPrefix] === currentTarget[correctPrefix]
+    ) {
+      correctPrefix++;
+    }
+  } else {
+    correctPrefix = currentTarget.length;
   }
-  const hasMismatch = typed.length > correctPrefix;
+  const hasMismatch = !allCompleted && typed.length > correctPrefix;
+
+  const overallCorrect = allCompleted ? state.text.length : stageBaseOffset + correctPrefix;
+  const overallPct = Math.round((overallCorrect / Math.max(1, state.text.length)) * 100);
 
   const applyTypedValue = (nextVal: string) => {
-    if (!isStarted || room.status !== 'playing') return;
+    if (!isStarted || room.status !== 'playing' || allCompleted) return;
     // Do not penalize accuracy a second time when pressing Backspace to fix a typo
     const addedLen = Math.max(0, nextVal.length - typed.length);
     const nextTotal = totalKeystrokes + addedLen;
 
-    // Check longest correct prefix
+    // Check longest correct prefix against current stage quote
     let nextPrefix = 0;
     while (
       nextPrefix < nextVal.length &&
-      nextPrefix < state.text.length &&
-      nextVal[nextPrefix] === state.text[nextPrefix]
+      nextPrefix < currentTarget.length &&
+      nextVal[nextPrefix] === currentTarget[nextPrefix]
     ) {
       nextPrefix++;
     }
 
-    const isErrorNow = nextVal.length > nextPrefix && nextVal.length > typed.length;
+    const completedStage = nextPrefix >= currentTarget.length;
+    const isErrorNow = !completedStage && nextVal.length > nextPrefix && nextVal.length > typed.length;
     let nextErrors = errorCount;
     if (isErrorNow) {
       nextErrors += 1;
@@ -119,49 +166,43 @@ export const TypingRaceView: React.FC<{
         setShakeError(false);
         shakeTimerRef.current = null;
       }, 220);
+    } else if (completedStage) {
+      soundEngine.playCountdownTick(true);
     } else if (nextPrefix > correctPrefix) {
       soundEngine.playKeystroke(false);
     }
 
-    setTyped(nextVal);
     setTotalKeystrokes(nextTotal);
     setErrorCount(nextErrors);
 
     onAction({
-      progressIndex: nextPrefix,
-      typed: nextVal.slice(0, state.text.length + 12),
+      stageIndex: stageIdx,
+      progressIndex: stageBaseOffset + nextPrefix,
+      typed: nextVal.slice(0, currentTarget.length + 12),
       totalKeystrokes: nextTotal,
       errorCount: nextErrors,
     });
+
+    if (completedStage) {
+      setStageIdx((prev) => Math.min(totalStages, prev + 1));
+      setTyped('');
+    } else {
+      setTyped(nextVal);
+    }
   };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     applyTypedValue(e.target.value);
   };
 
-  // Allow pressing Enter at poem line breaks (in addition to Space)
-  const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (
-      e.key === 'Enter' &&
-      isStarted &&
-      room.status === 'playing' &&
-      state.passageKind === 'poem' &&
-      !hasMismatch &&
-      state.text[typed.length] === ' '
-    ) {
-      e.preventDefault();
-      applyTypedValue(`${typed} `);
-    }
-  };
-
-  const renderCharSpan = (char: string, globalIndex: number) => {
-    const isCorrect = globalIndex < correctPrefix;
-    const isWrong = globalIndex >= correctPrefix && globalIndex < typed.length;
-    const isCurrent = globalIndex === typed.length;
+  const renderCharSpan = (char: string, charIndex: number) => {
+    const isCorrect = allCompleted || charIndex < correctPrefix;
+    const isWrong = !allCompleted && charIndex >= correctPrefix && charIndex < typed.length;
+    const isCurrent = !allCompleted && charIndex === typed.length;
 
     return (
       <span
-        key={globalIndex}
+        key={charIndex}
         style={{
           color: isCorrect
             ? 'var(--accent)'
@@ -186,35 +227,20 @@ export const TypingRaceView: React.FC<{
     );
   };
 
-  // Precompute character offsets per line for poems
-  const poemLineOffsets: Array<{ line: string; start: number; sepIdx: number | null }> = [];
-  if (state.passageKind === 'poem' && state.lines && state.lines.length > 0) {
-    let cursor = 0;
-    state.lines.forEach((line, idx) => {
-      const isLastLine = idx === state.lines!.length - 1;
-      const start = cursor;
-      cursor += line.length;
-      const sepIdx = isLastLine ? null : cursor;
-      if (!isLastLine) cursor += 1; // joining space
-      poemLineOffsets.push({ line, start, sepIdx });
-    });
-  }
-
-  const myStats = state.players[me.id];
-
   return (
     <div className="max-w-4xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5 animate-screen-in">
       {/* Parallel Race Tracks */}
       <PaperCard className="p-4 sm:p-5 space-y-3">
         <div className="flex items-center justify-between text-xs" style={{ color: 'var(--text-muted)' }}>
           <span>Đường đua song song ({room.players.length} tay gõ)</span>
-          <span>English</span>
+          <span className="font-mono-num">{totalStages} câu danh ngôn · English</span>
         </div>
 
         <div className="space-y-3">
           {room.players.map((p) => {
             const ps = state.players[p.id];
             const pct = ps ? Math.round((ps.progressIndex / Math.max(1, state.text.length)) * 100) : 0;
+            const doneStages = ps?.stageIndex ?? 0;
             const color = PLAYER_PALETTE[p.slotIndex % PLAYER_PALETTE.length].cssVar;
 
             return (
@@ -228,6 +254,10 @@ export const TypingRaceView: React.FC<{
                     </span>
                   </div>
                   <div className="flex items-center gap-2 font-mono-num shrink-0">
+                    <span style={{ color: 'var(--accent)' }}>
+                      {doneStages}/{totalStages} câu
+                    </span>
+                    <span style={{ color: 'var(--text-muted)' }}>·</span>
                     <span style={{ color: 'var(--text)' }}>{ps?.wpm ?? 0} WPM</span>
                     <span style={{ color: 'var(--text-muted)' }}>·</span>
                     <span style={{ color: 'var(--text-muted)' }}>{pct}%</span>
@@ -265,7 +295,7 @@ export const TypingRaceView: React.FC<{
         </div>
       </PaperCard>
 
-      {/* Big Tabular WPM & Accuracy Readout */}
+      {/* Big Tabular WPM, Accuracy & Stage Progress Readout */}
       <div className="grid grid-cols-3 gap-3">
         <PaperCard className="p-3.5 text-center">
           <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
@@ -288,7 +318,10 @@ export const TypingRaceView: React.FC<{
             Hoàn thành
           </div>
           <div className="font-mono-num text-2xl sm:text-3xl font-bold mt-0.5" style={{ color: 'var(--accent)' }}>
-            {Math.round((correctPrefix / Math.max(1, state.text.length)) * 100)}%
+            {Math.min(stageIdx, totalStages)}/{totalStages}{' '}
+            <span className="text-xs font-normal" style={{ color: 'var(--text-muted)' }}>
+              ({overallPct}%)
+            </span>
           </div>
         </PaperCard>
       </div>
@@ -305,7 +338,7 @@ export const TypingRaceView: React.FC<{
             }}
           >
             <span className="text-xs mb-1" style={{ color: 'var(--text-muted)' }}>
-              Chuẩn bị gõ...
+              Chuẩn bị gõ {totalStages} câu...
             </span>
             <span className="font-mono-num text-5xl font-bold" style={{ color: 'var(--text)' }}>
               {Math.max(1, countdownSec)}
@@ -313,38 +346,65 @@ export const TypingRaceView: React.FC<{
           </div>
         )}
 
-        <div
-          onClick={() => inputRef.current?.focus()}
-          className={`text-lg sm:text-xl leading-relaxed tracking-normal select-none cursor-text font-normal ${
-            state.passageKind === 'quote' ? 'pl-4 border-l-2' : ''
-          }`}
-          style={{
-            fontFamily: 'var(--font-body)',
-            borderColor: state.passageKind === 'quote' ? 'var(--border-strong)' : undefined,
-          }}
-        >
-          {poemLineOffsets.length > 0 ? (
-            <div className="space-y-1.5">
-              {poemLineOffsets.map(({ line, start, sepIdx }, lineIdx) => (
-                <div key={lineIdx} className="leading-relaxed">
-                  {line.split('').map((char, cIdx) => renderCharSpan(char, start + cIdx))}
-                  {sepIdx !== null && renderCharSpan(' ', sepIdx)}
-                </div>
-              ))}
-            </div>
-          ) : (
-            state.text.split('').map((char, i) => renderCharSpan(char, i))
-          )}
+        {/* Stage progress indicator (1/5 -> 5/5) */}
+        <div className="flex items-center justify-between gap-3 mb-4 pb-3 border-b" style={{ borderColor: 'var(--border)' }}>
+          <span className="font-mono-num text-xs font-semibold" style={{ color: 'var(--text)' }}>
+            {allCompleted
+              ? `Hoàn thành ${totalStages}/${totalStages} câu!`
+              : `Câu ${activeStageIdx + 1}/${totalStages}`}
+          </span>
+          <div className="flex items-center gap-1.5" aria-label={`Tiến độ ${Math.min(stageIdx, totalStages)} trên ${totalStages} câu`}>
+            {passages.map((_, idx) => {
+              const isDone = idx < stageIdx;
+              const isCurrent = !allCompleted && idx === stageIdx;
+              return (
+                <span
+                  key={idx}
+                  className="h-1.5 w-7 transition-all"
+                  style={{
+                    borderRadius: '999px',
+                    backgroundColor: isDone
+                      ? 'var(--accent)'
+                      : isCurrent
+                        ? 'var(--text)'
+                        : 'var(--border-strong)',
+                    opacity: isDone || isCurrent ? 1 : 0.45,
+                  }}
+                />
+              );
+            })}
+          </div>
         </div>
 
-        {state.author && (
-          <div
-            className="mt-3 text-right text-sm italic select-none"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            — {state.author}
-          </div>
-        )}
+        <div
+          onClick={() => inputRef.current?.focus()}
+          className="text-lg sm:text-xl leading-relaxed tracking-normal select-none cursor-text font-normal pl-4 border-l-2"
+          style={{
+            fontFamily: 'var(--font-body)',
+            borderColor: 'var(--border-strong)',
+          }}
+        >
+          {currentTarget.split('').map((char, i) => renderCharSpan(char, i))}
+        </div>
+
+        <div className="mt-3 flex flex-col gap-1.5 select-none">
+          {currentPassage.vi && (
+            <div
+              className="pl-4 text-xs sm:text-sm italic leading-relaxed"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              “{currentPassage.vi}”
+            </div>
+          )}
+          {currentPassage.author && (
+            <div
+              className="text-right text-sm italic"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              — {currentPassage.author}
+            </div>
+          )}
+        </div>
 
         <div className="mt-5 pt-4 border-t" style={{ borderColor: 'var(--border)' }}>
           <label htmlFor="typing-race-input" className="sr-only">
@@ -359,20 +419,17 @@ export const TypingRaceView: React.FC<{
             autoCorrect="off"
             autoCapitalize="off"
             spellCheck={false}
-            readOnly={!isStarted || room.status !== 'playing'}
+            readOnly={!isStarted || room.status !== 'playing' || allCompleted}
             value={typed}
             onChange={handleInputChange}
-            onKeyDown={handleInputKeyDown}
             onPaste={(e) => e.preventDefault()}
             onDrop={(e) => e.preventDefault()}
             placeholder={
-              isStarted
-                ? state.passageKind === 'poem'
-                  ? 'Gõ từng dòng thơ phía trên (Space hoặc Enter để xuống dòng, không gõ tên tác giả)...'
-                  : state.author
-                    ? 'Gõ chính xác câu trích dẫn phía trên (không cần nhập tên tác giả)...'
-                    : 'Gõ chính xác đoạn văn Tiếng Anh phía trên (không hỗ trợ dán)...'
-                : 'Chờ đếm ngược kết thúc...'
+              !isStarted
+                ? 'Chờ đếm ngược kết thúc...'
+                : allCompleted
+                  ? 'Đã hoàn thành tất cả các câu!'
+                  : 'Gõ chính xác câu tiếng Anh phía trên (không cần nhập bản dịch và tên tác giả)...'
             }
             className="w-full px-4 py-3 text-base border"
             style={{

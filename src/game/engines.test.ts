@@ -233,9 +233,16 @@ test('Quiz Battle: speed-proportional scoring, wait for all/timer, flags & capit
     ],
     1000
   );
-  // Mixed deck must contain both flag and capital questions with flagImage
+  // Mixed deck must contain flag, capital, quote, and knowledge with balanced quotas (no duplicate Tứ đại danh tác)
   assert.ok(s.questions.some((q) => q.category === 'flag' && Boolean(q.flagImage)));
   assert.ok(s.questions.some((q) => q.category === 'capital' && Boolean(q.flagImage)));
+  assert.ok(s.questions.some((q) => q.category === 'quote'));
+  assert.equal(s.questions.filter((q) => q.category === 'flag').length, 1);
+  assert.equal(s.questions.filter((q) => q.category === 'capital').length, 1);
+  assert.ok(
+    s.questions.filter((q) => q.prompt.includes('Tứ đại danh tác')).length <= 1,
+    'At most one Four Great Classical Novels question per match'
+  );
 
   const correct = s.questions[0].correctIndex;
   // When only p1 answers, round MUST stay in 'question' phase so timer continues for p2
@@ -410,6 +417,33 @@ test('Typing Race: server-side typedText verification blocks fake progressIndex 
   const prevKeys = burstState.players['p1'].totalKeystrokes;
   burstState = applyTypingProgress(burstState, 'p1', 18, 5, 0, 4600, burstState.text.slice(0, 18));
   assert.ok(burstState.players['p1'].totalKeystrokes >= prevKeys);
+
+  // 5-stage quote race: rejects skipping ahead, advances 0->1->...->5 cleanly and wins on stage 5
+  let multi = createTypingRaceState('en', 'five-stage-seed', [{ id: 'p1', slotIndex: 0 }], 1000);
+  assert.equal(multi.passages.length, 5);
+  assert.equal(multi.totalStages, 5);
+  assert.equal(new Set(multi.passages.map((p) => p.text)).size, 5, 'All 5 quotes in a match must be unique');
+  assert.equal(
+    multi.passages.every((p) => p.kind === 'quote' && Boolean(p.author)),
+    true,
+    'All typing passages must be attributed quotes'
+  );
+
+  // Trying to submit stage 2 while at stage 0 must be rejected
+  const skipAttempt = applyTypingProgress(multi, 'p1', 999, 999, 0, 60000, multi.passages[2].text, 2);
+  assert.equal(skipAttempt.players['p1'].stageIndex, 0);
+  assert.equal(skipAttempt.players['p1'].progressIndex, 0);
+
+  // Complete all 5 stages sequentially
+  let totalTypedChars = 0;
+  for (let s = 0; s < 5; s++) {
+    const q = multi.passages[s].text;
+    totalTypedChars += q.length;
+    multi = applyTypingProgress(multi, 'p1', totalTypedChars, totalTypedChars, 0, 10000 + (s + 1) * 8000, q, s);
+    assert.equal(multi.players['p1'].stageIndex, s + 1);
+  }
+  assert.equal(multi.players['p1'].finished, true);
+  assert.equal(multi.winnerId, 'p1');
 });
 
 test('Minesweeper: fair pairwise subset deduction solves 1-2 pattern without peeking mineMask', () => {

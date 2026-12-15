@@ -1,88 +1,101 @@
-import { createRng } from './rng.ts';
+import { createRng, shuffleSeeded } from './rng.ts';
 import type { AIDifficulty } from './types.ts';
 
 export type TypingPassageKind = 'poem' | 'quote' | 'prose';
+
+export const TYPING_QUOTES_PER_MATCH = 5;
 
 export interface TypingPassage {
   kind: TypingPassageKind;
   lines?: string[];
   text: string;
   author?: string;
-}
-
-function makePoem(lines: string[], author: string): TypingPassage {
-  return {
-    kind: 'poem',
-    lines,
-    text: lines.join(' '),
-    author,
-  };
+  vi?: string;
 }
 
 export const EN_PASSAGES: TypingPassage[] = [
-  makePoem(
-    [
-      'Two roads diverged in a yellow wood,',
-      'And sorry I could not travel both',
-      'And be one traveler, long I stood',
-      'And looked down one as far as I could',
-    ],
-    'Robert Frost'
-  ),
-  makePoem(
-    [
-      'It matters not how strait the gate,',
-      'How charged with punishments the scroll,',
-      'I am the master of my fate,',
-      'I am the captain of my soul.',
-    ],
-    'William Ernest Henley'
-  ),
-  makePoem(
-    [
-      'Hope is the thing with feathers',
-      'That perches in the soul,',
-      'And sings the tune without the words,',
-      'And never stops at all.',
-    ],
-    'Emily Dickinson'
-  ),
-  makePoem(
-    [
-      'Hold fast to dreams',
-      'For if dreams die',
-      'Life is a broken-winged bird',
-      'That cannot fly.',
-    ],
-    'Langston Hughes'
-  ),
-  makePoem(
-    [
-      'The woods are lovely, dark and deep,',
-      'But I have promises to keep,',
-      'And miles to go before I sleep,',
-      'And miles to go before I sleep.',
-    ],
-    'Robert Frost'
-  ),
-  makePoem(
-    [
-      'If you can keep your head when all about you',
-      'Are losing theirs and blaming it on you,',
-      'If you can trust yourself when all men doubt you,',
-      'But make allowance for their doubting too.',
-    ],
-    'Rudyard Kipling'
-  ),
   {
     kind: 'quote',
-    text: 'You have power over your mind, not outside events. Realize this, and you will find strength in every quiet moment.',
-    author: 'Marcus Aurelius',
+    text: "That's one small step for man, one giant leap for mankind.",
+    author: 'Neil Armstrong',
+    vi: 'Đây là một bước đi nhỏ của một con người, nhưng là bước tiến khổng lồ của nhân loại.',
   },
   {
     kind: 'quote',
-    text: 'In the middle of difficulty lies opportunity. Imagination is more important than knowledge, for knowledge is limited while curiosity embraces the world.',
+    text: 'Imagination is more important than knowledge.',
     author: 'Albert Einstein',
+    vi: 'Trí tưởng tượng quan trọng hơn kiến thức.',
+  },
+  {
+    kind: 'quote',
+    text: 'Government of the people, by the people, for the people.',
+    author: 'Abraham Lincoln',
+    vi: 'Chính quyền của dân, do dân và vì dân.',
+  },
+  {
+    kind: 'quote',
+    text: 'All animals are equal, but some animals are more equal than others.',
+    author: 'George Orwell',
+    vi: 'Mọi con vật đều bình đẳng, nhưng một số con vật bình đẳng hơn những con khác.',
+  },
+  {
+    kind: 'quote',
+    text: 'Not all those who wander are lost.',
+    author: 'J.R.R. Tolkien',
+    vi: 'Không phải ai lang thang cũng đều lạc lối.',
+  },
+  {
+    kind: 'quote',
+    text: 'Be yourself; everyone else is already taken.',
+    author: 'Oscar Wilde',
+  },
+  {
+    kind: 'quote',
+    text: "It always seems impossible until it's done.",
+    author: 'Nelson Mandela',
+    vi: 'Mọi chuyện luôn có vẻ bất khả thi cho đến khi nó được hoàn thành.',
+  },
+  {
+    kind: 'quote',
+    text: "What doesn't kill you makes you stronger.",
+    author: 'Friedrich Nietzsche',
+    vi: 'Những gì không giết chết được ta sẽ làm ta mạnh mẽ hơn.',
+  },
+  {
+    kind: 'quote',
+    text: 'The secret of getting ahead is getting started.',
+    author: 'Mark Twain',
+    vi: 'Bí quyết để tiến lên phía trước là hãy bắt đầu.',
+  },
+  {
+    kind: 'quote',
+    text: 'Power tends to corrupt, and absolute power corrupts absolutely.',
+    author: 'Lord Acton',
+    vi: 'Quyền lực có xu hướng tha hóa con người, và quyền lực tuyệt đối thì tha hóa một cách tuyệt đối.',
+  },
+  {
+    kind: 'quote',
+    text: "The good thing about science is that it's true whether or not you believe in it.",
+    author: 'Neil deGrasse Tyson',
+    vi: 'Điểm hay của khoa học là nó luôn đúng cho dù bạn có tin vào nó hay không.',
+  },
+  {
+    kind: 'quote',
+    text: 'Ask not what your country can do for you, ask what you can do for your country.',
+    author: 'John F. Kennedy',
+    vi: 'Đừng hỏi Tổ quốc đã làm gì cho ta — mà hãy hỏi ta đã làm gì cho Tổ quốc hôm nay.',
+  },
+  {
+    kind: 'quote',
+    text: 'The only thing we have to fear is fear itself.',
+    author: 'Franklin D. Roosevelt',
+    vi: 'Điều duy nhất chúng ta phải sợ chính là nỗi sợ hãi.',
+  },
+  {
+    kind: 'quote',
+    text: 'If I have seen further, it is by standing on the shoulders of giants.',
+    author: 'Isaac Newton',
+    vi: 'Nếu tôi nhìn xa hơn người khác, đó là nhờ tôi đứng trên vai những người khổng lồ.',
   },
   {
     kind: 'quote',
@@ -91,33 +104,22 @@ export const EN_PASSAGES: TypingPassage[] = [
   },
   {
     kind: 'quote',
-    text: 'It always seems impossible until it is done. The greatest glory in living lies not in never falling, but in rising every time we fall.',
-    author: 'Nelson Mandela',
-  },
-  {
-    kind: 'quote',
     text: 'Nothing in life is to be feared, it is only to be understood. Now is the time to understand more, so that we may fear less.',
     author: 'Marie Curie',
+    vi: 'Trong cuộc sống không có gì đáng sợ, chỉ cần được thấu hiểu. Giờ là lúc hiểu nhiều hơn để bớt sợ hãi.',
   },
   {
     kind: 'quote',
     text: 'We suffer more often in imagination than in reality. Luck is what happens when preparation meets opportunity.',
     author: 'Seneca',
   },
-  {
-    kind: 'prose',
-    text: 'Morning light slips across the quiet desk, leaving a crisp edge along the folded notebook. Every keystroke follows a steady rhythm when focus meets calm precision.',
-  },
-  {
-    kind: 'prose',
-    text: 'Minimal design removes visual noise so that every line, margin, and numeral serves a clear purpose. Speed arrives naturally once accuracy becomes second nature.',
-  },
 ];
 
 export interface TypingPlayerState {
   playerId: string;
   slotIndex: number;
-  progressIndex: number; // number of correct characters completed
+  stageIndex: number; // number of quotes completed (0..passages.length)
+  progressIndex: number; // total correct characters completed across all quotes
   totalKeystrokes: number;
   errorCount: number;
   wpm: number;
@@ -131,6 +133,8 @@ export interface TypingPlayerState {
 
 export interface TypingRaceState {
   lang: 'en';
+  passages: TypingPassage[];
+  totalStages: number;
   passageKind: TypingPassageKind;
   lines?: string[];
   author?: string;
@@ -142,10 +146,38 @@ export interface TypingRaceState {
   winnerId: string | null;
 }
 
-export function selectPassage(_lang: 'en', seed: string | number): TypingPassage {
+export function selectPassages(
+  _lang: 'en',
+  seed: string | number,
+  count = TYPING_QUOTES_PER_MATCH
+): TypingPassage[] {
   const rng = createRng(seed);
-  const idx = Math.floor(rng() * EN_PASSAGES.length);
-  return EN_PASSAGES[idx];
+  const shuffled = shuffleSeeded(EN_PASSAGES, rng);
+  const targetCount = Math.max(1, Math.min(count, shuffled.length));
+  return shuffled.slice(0, targetCount);
+}
+
+export function selectPassage(lang: 'en', seed: string | number): TypingPassage {
+  return selectPassages(lang, seed, 1)[0];
+}
+
+export function getStageBaseOffset(passages: readonly TypingPassage[], stageIndex: number): number {
+  let offset = 0;
+  const limit = Math.min(stageIndex, passages.length);
+  for (let i = 0; i < limit; i++) {
+    offset += passages[i].text.length;
+  }
+  return offset;
+}
+
+export function computeStageIndex(passages: readonly TypingPassage[], progressIndex: number): number {
+  let stage = 0;
+  let acc = 0;
+  while (stage < passages.length && progressIndex >= acc + passages[stage].text.length) {
+    acc += passages[stage].text.length;
+    stage++;
+  }
+  return stage;
 }
 
 export function calculateWpm(correctChars: number, elapsedMs: number): number {
@@ -163,14 +195,18 @@ export function createTypingRaceState(
   lang: 'en',
   seed: string | number,
   playerIds: Array<{ id: string; slotIndex: number }>,
-  now = Date.now()
+  now = Date.now(),
+  quoteCount = TYPING_QUOTES_PER_MATCH
 ): TypingRaceState {
-  const passage = selectPassage(lang, seed);
+  const passages = selectPassages(lang, seed, quoteCount);
+  const first = passages[0];
+  const fullText = passages.map((p) => p.text).join('');
   const players: Record<string, TypingPlayerState> = {};
   for (const p of playerIds) {
     players[p.id] = {
       playerId: p.id,
       slotIndex: p.slotIndex,
+      stageIndex: 0,
       progressIndex: 0,
       totalKeystrokes: 0,
       errorCount: 0,
@@ -184,10 +220,12 @@ export function createTypingRaceState(
   }
   return {
     lang,
-    passageKind: passage.kind,
-    lines: passage.lines,
-    author: passage.author,
-    text: passage.text,
+    passages,
+    totalStages: passages.length,
+    passageKind: first.kind,
+    lines: first.lines,
+    author: first.author,
+    text: fullText,
     countdownEnd: now + 3000,
     startedAt: null,
     players,
@@ -212,7 +250,8 @@ export function applyTypingProgress(
   totalKeystrokes: number,
   errorCount: number,
   now = Date.now(),
-  typedText?: string
+  typedText?: string,
+  stageIndex?: number
 ): TypingRaceState {
   const player = state.players[playerId];
   if (!player || player.finished) return state;
@@ -220,19 +259,36 @@ export function applyTypingProgress(
 
   const startedAt = state.startedAt ?? state.countdownEnd;
   const elapsedMs = Math.max(250, now - startedAt);
-  // Anti-cheat: if typedText is provided, verify prefix server-side against canonical passage
-  const verifiedProgress =
-    typeof typedText === 'string'
-      ? computeCorrectPrefix(typedText, state.text)
-      : Number.isFinite(progressIndex)
-        ? Math.floor(progressIndex)
-        : player.progressIndex;
+  const passages = state.passages && state.passages.length > 0
+    ? state.passages
+    : [{ kind: state.passageKind, text: state.text, author: state.author }];
+
+  // Anti-cheat: if typedText is provided, verify prefix server-side against canonical quote(s)
+  let verifiedProgress: number;
+  if (typeof typedText === 'string') {
+    if (typeof stageIndex === 'number' && Number.isInteger(stageIndex)) {
+      if (stageIndex !== player.stageIndex || stageIndex < 0 || stageIndex >= passages.length) {
+        return state;
+      }
+      const stageTarget = passages[stageIndex].text;
+      const stagePrefix = computeCorrectPrefix(typedText, stageTarget);
+      verifiedProgress = getStageBaseOffset(passages, stageIndex) + stagePrefix;
+    } else {
+      verifiedProgress = computeCorrectPrefix(typedText, state.text);
+    }
+  } else {
+    verifiedProgress = Number.isFinite(progressIndex)
+      ? Math.floor(progressIndex)
+      : player.progressIndex;
+  }
+
   // Anti-cheat cumulative velocity cap (~288 WPM ceiling + small initial burst margin)
   const maxAllowedByTime = Math.floor((elapsedMs / 1000) * 24) + 6;
   const clampedProgress = Math.max(
     player.progressIndex,
     Math.min(state.text.length, maxAllowedByTime, verifiedProgress)
   );
+  const nextStageIndex = computeStageIndex(passages, clampedProgress);
   const safeKeystrokes = Math.max(
     player.totalKeystrokes,
     clampedProgress,
@@ -245,6 +301,7 @@ export function applyTypingProgress(
 
   const updatedPlayer: TypingPlayerState = {
     ...player,
+    stageIndex: nextStageIndex,
     progressIndex: clampedProgress,
     totalKeystrokes: safeKeystrokes,
     errorCount: safeErrors,

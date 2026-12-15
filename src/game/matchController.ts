@@ -245,6 +245,10 @@ export function applyPlayerGameAction(
     const totalKeystrokes = Number(action.totalKeystrokes ?? progressIndex);
     const errorCount = Number(action.errorCount ?? 0);
     const typedText = typeof action.typed === 'string' ? action.typed : undefined;
+    const stageIndex =
+      typeof action.stageIndex === 'number' && Number.isInteger(action.stageIndex)
+        ? action.stageIndex
+        : undefined;
     const next = applyTypingProgress(
       gameState as TypingRaceState,
       player.id,
@@ -252,7 +256,8 @@ export function applyPlayerGameAction(
       totalKeystrokes,
       errorCount,
       now,
-      typedText
+      typedText,
+      stageIndex
     );
     if (next.winnerId) {
       return {
@@ -260,7 +265,7 @@ export function applyPlayerGameAction(
         changed: true,
         shouldBroadcast: false,
         triggerBotTurn: false,
-        roundEnd: { winnerId: next.winnerId, reason: 'Về đích đầu tiên' },
+        roundEnd: { winnerId: next.winnerId, reason: `Hoàn thành ${next.totalStages} câu đầu tiên` },
       };
     }
     return { nextState: next, changed: next !== gameState, shouldBroadcast: next !== gameState, triggerBotTurn: false };
@@ -385,8 +390,10 @@ export function buildMatchRankings(
     .map((p) => {
       let metricLabel = `${p.seriesWins} thắng`;
       if (gameId === 'typing' && gameState) {
-        const ts = (gameState as TypingRaceState).players[p.id];
-        if (ts) metricLabel = `${ts.wpm} WPM · ${ts.accuracy}%`;
+        const typingState = gameState as TypingRaceState;
+        const ts = typingState.players[p.id];
+        const totalStages = typingState.totalStages || typingState.passages?.length || 1;
+        if (ts) metricLabel = `${ts.stageIndex}/${totalStages} câu · ${ts.wpm} WPM · ${ts.accuracy}%`;
       } else if (gameId === 'minesweeper' && gameState) {
         const ms = (gameState as MinesweeperGameState).players[p.id];
         if (ms) metricLabel = ms.eliminated ? 'Bị loại' : `${ms.progressPct}%`;

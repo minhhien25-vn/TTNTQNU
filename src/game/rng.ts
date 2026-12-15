@@ -29,14 +29,6 @@ export function shuffleSeeded<T>(items: readonly T[], rng: () => number): T[] {
   return arr;
 }
 
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-
 export function generateRoomCode(): string {
-  let part1 = '';
-  let part2 = '';
-  for (let i = 0; i < 3; i++) {
-    part1 += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
-    part2 += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
-  }
-  return `${part1}-${part2}`;
+  return String(1000 + Math.floor(Math.random() * 9000));
 }

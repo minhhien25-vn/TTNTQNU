@@ -19,14 +19,43 @@ interface ShatterParticle {
   color: string;
 }
 
+interface CachedCanvasTheme {
+  bgColor: string;
+  dotColor: string;
+  textColor: string;
+  paletteHex: string[];
+}
+
+function readCanvasTheme(): CachedCanvasTheme {
+  const css = getComputedStyle(document.documentElement);
+  return {
+    bgColor: css.getPropertyValue('--surface').trim() || '#FFFFFF',
+    dotColor: css.getPropertyValue('--grid-dot').trim() || 'rgba(24,24,27,0.14)',
+    textColor: css.getPropertyValue('--text').trim() || '#18181B',
+    paletteHex: Array.from(
+      { length: 8 },
+      (_, idx) => css.getPropertyValue(`--p${idx}`).trim() || '#1D4ED8'
+    ),
+  };
+}
+
 export const SnakeBattleView: React.FC<{
   room: RoomSnapshot;
   me: UserProfile;
+  clockOffsetMs?: number;
   onAction: (payload: Record<string, unknown>) => void;
-}> = ({ room, me, onAction }) => {
+}> = ({ room, me, clockOffsetMs = 0, onAction }) => {
   const state = room.gameState as SnakeBattleState;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef<SnakeBattleState>(state);
+  const clockOffsetRef = useRef<number>(clockOffsetMs);
+  clockOffsetRef.current = clockOffsetMs;
+  const themeRef = useRef<CachedCanvasTheme | null>(null);
+  const canvasSizeRef = useRef<{ w: number; h: number; dpr: number }>({ w: 480, h: 480, dpr: 1 });
+  const gridCacheRef = useRef<{
+    canvas: HTMLCanvasElement;
+    key: string;
+  } | null>(null);
   const lastStateAtRef = useRef<number>(performance.now());
   const particlesRef = useRef<ShatterParticle[]>([]);
   const shakeEndRef = useRef<number>(0);
@@ -82,10 +111,13 @@ export const SnakeBattleView: React.FC<{
     }
   }, [state]);
 
-  // Countdown tick indicator
+  // Countdown tick indicator (synchronized with server clock offset)
   useEffect(() => {
+    lastBeepRef.current = -1;
     const id = setInterval(() => {
-      const rem = Math.ceil((stateRef.current.countdownEnd - Date.now()) / 1000);
+      const rem = Math.ceil(
+        (stateRef.current.countdownEnd - (Date.now() + clockOffsetRef.current)) / 1000
+      );
       setCountdownLabel(rem);
       if (rem >= 1 && rem <= 3 && rem !== lastBeepRef.current) {
         lastBeepRef.current = rem;
@@ -130,6 +162,41 @@ export const SnakeBattleView: React.FC<{
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onAction]);
 
+  // Cache CSS theme variables outside 60fps RAF and refresh on data-theme changes
+  useEffect(() => {
+    themeRef.current = readCanvasTheme();
+    const obs = new MutationObserver(() => {
+      themeRef.current = readCanvasTheme();
+    });
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => obs.disconnect();
+  }, []);
+
+  // Measure canvas size via ResizeObserver (avoids per-frame getBoundingClientRect reflows)
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const syncSize = () => {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const w = Math.max(240, rect.width);
+      const h = Math.max(240, rect.height);
+      const targetW = Math.round(w * dpr);
+      const targetH = Math.round(h * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+      canvasSizeRef.current = { w, h, dpr };
+    };
+
+    syncSize();
+    const ro = new ResizeObserver(syncSize);
+    ro.observe(canvas);
+    return () => ro.disconnect();
+  }, []);
+
   // Mount 60fps requestAnimationFrame canvas renderer once
   useEffect(() => {
     let raf = 0;
@@ -144,28 +211,12 @@ export const SnakeBattleView: React.FC<{
       if (canvas && st) {
         const ctx = canvas.getContext('2d');
         if (ctx) {
-          const rect = canvas.getBoundingClientRect();
-          const dpr = Math.min(2, window.devicePixelRatio || 1);
-          const targetW = Math.max(240, Math.round(rect.width * dpr));
-          const targetH = Math.max(240, Math.round(rect.height * dpr));
-          if (canvas.width !== targetW || canvas.height !== targetH) {
-            canvas.width = targetW;
-            canvas.height = targetH;
-          }
+          const { w, h, dpr } = canvasSizeRef.current;
+          const theme = themeRef.current ?? readCanvasTheme();
+          const { bgColor, dotColor, textColor, paletteHex } = theme;
 
           ctx.save();
           ctx.scale(dpr, dpr);
-          const w = rect.width;
-          const h = rect.height;
-
-          // Read live theme CSS variables (so Light/Dark switch works seamlessly!)
-          const css = getComputedStyle(document.documentElement);
-          const bgColor = css.getPropertyValue('--surface').trim() || '#FFFFFF';
-          const dotColor = css.getPropertyValue('--grid-dot').trim() || 'rgba(24,24,27,0.14)';
-          const textColor = css.getPropertyValue('--text').trim() || '#18181B';
-          const paletteHex = Array.from({ length: 8 }, (_, idx) =>
-            css.getPropertyValue(`--p${idx}`).trim() || '#1D4ED8'
-          );
 
           // Screen shake (250ms decaying)
           if (now < shakeEndRef.current) {
@@ -173,20 +224,32 @@ export const SnakeBattleView: React.FC<{
             ctx.translate((Math.random() - 0.5) * intensity * 2, (Math.random() - 0.5) * intensity * 2);
           }
 
-          // Clear paper surface
-          ctx.fillStyle = bgColor;
-          ctx.fillRect(0, 0, w, h);
-
           const cellW = w / st.cols;
           const cellH = h / st.rows;
 
-          // Draw subtle paper dot-grid
-          ctx.fillStyle = dotColor;
-          for (let gx = 1; gx < st.cols; gx++) {
-            for (let gy = 1; gy < st.rows; gy++) {
-              ctx.fillRect(gx * cellW - 0.75, gy * cellH - 0.75, 1.5, 1.5);
+          // Blit cached offscreen dot-grid paper surface (1 drawImage instead of cols*rows fillRects per frame)
+          const gridKey = `${Math.round(w)}x${Math.round(h)}@${dpr}:${st.cols}x${st.rows}:${bgColor}:${dotColor}`;
+          let gridCache = gridCacheRef.current;
+          if (!gridCache || gridCache.key !== gridKey) {
+            const off = gridCache?.canvas ?? document.createElement('canvas');
+            off.width = Math.round(w * dpr);
+            off.height = Math.round(h * dpr);
+            const octx = off.getContext('2d');
+            if (octx) {
+              octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+              octx.fillStyle = bgColor;
+              octx.fillRect(0, 0, w, h);
+              octx.fillStyle = dotColor;
+              for (let gx = 1; gx < st.cols; gx++) {
+                for (let gy = 1; gy < st.rows; gy++) {
+                  octx.fillRect(gx * cellW - 0.75, gy * cellH - 0.75, 1.5, 1.5);
+                }
+              }
             }
+            gridCache = { canvas: off, key: gridKey };
+            gridCacheRef.current = gridCache;
           }
+          ctx.drawImage(gridCache.canvas, 0, 0, w, h);
 
           // Interpolation factor between ticks
           const interp = st.started
@@ -252,16 +315,35 @@ export const SnakeBattleView: React.FC<{
             );
             ctx.fill();
 
-            // Outline for player's own snake
-            if (snake.playerId === me.id) {
+            // Unmistakable player beacon & outline for MY snake
+            const isMe = snake.playerId === me.id;
+            const cx = (hx + 0.5) * cellW;
+            const cy = (hy + 0.5) * cellH;
+            if (isMe) {
+              // Crisp high-contrast outline on head (while roundRect path is still active!)
               ctx.strokeStyle = textColor;
-              ctx.lineWidth = 1.6;
+              ctx.lineWidth = 2;
               ctx.stroke();
+
+              // Subtle pulsing locator halo around player's snake head
+              const pulse = 0.5 + 0.5 * Math.sin(now / 260);
+              ctx.save();
+              ctx.strokeStyle = color;
+              ctx.globalAlpha = st.started ? 0.32 + pulse * 0.28 : 0.45 + pulse * 0.4;
+              ctx.lineWidth = st.started ? 1.8 : 2.4;
+              ctx.beginPath();
+              ctx.arc(
+                cx,
+                cy,
+                Math.max(cellW * (st.started ? 0.92 : 1.25), 9) + pulse * (st.started ? 2.5 : 5),
+                0,
+                Math.PI * 2
+              );
+              ctx.stroke();
+              ctx.restore();
             }
 
             // Directional eyes
-            const cx = (hx + 0.5) * cellW;
-            const cy = (hy + 0.5) * cellH;
             const eyeOffset = cellW * 0.2;
             const eyeShift = cellW * 0.18;
             let e1x = cx;
@@ -316,29 +398,77 @@ export const SnakeBattleView: React.FC<{
               ctx.stroke();
             }
 
-            // During countdown, draw directional launch arrow in front of MY snake
-            if (!st.started && snake.playerId === me.id) {
+            // During countdown, draw directional launch arrow in front of MY snake (tracks pendingDir)
+            if (!st.started && isMe) {
+              const launchDir = snake.pendingDir || snake.dir;
               const dirVec =
-                snake.dir === 'right'
+                launchDir === 'right'
                   ? { x: 1, y: 0 }
-                  : snake.dir === 'left'
+                  : launchDir === 'left'
                     ? { x: -1, y: 0 }
-                    : snake.dir === 'up'
+                    : launchDir === 'up'
                       ? { x: 0, y: -1 }
                       : { x: 0, y: 1 };
-              const ax = (head.x + 0.5 + dirVec.x * 1.6) * cellW;
-              const ay = (head.y + 0.5 + dirVec.y * 1.6) * cellH;
+              const arrowLen = Math.max(cellW * 2.2, 22);
+              const startX = cx + dirVec.x * cellW * 0.65;
+              const startY = cy + dirVec.y * cellH * 0.65;
+              const ax = cx + dirVec.x * arrowLen;
+              const ay = cy + dirVec.y * arrowLen;
+              ctx.save();
               ctx.strokeStyle = color;
-              ctx.lineWidth = 2.4;
+              ctx.lineWidth = 2.6;
+              ctx.lineCap = 'round';
               ctx.beginPath();
-              ctx.moveTo(cx + dirVec.x * cellW * 0.6, cy + dirVec.y * cellH * 0.6);
+              ctx.moveTo(startX, startY);
               ctx.lineTo(ax, ay);
               ctx.stroke();
 
+              // Arrowhead triangle
+              const headLen = 7;
+              const angle = Math.atan2(dirVec.y, dirVec.x);
               ctx.fillStyle = color;
               ctx.beginPath();
-              ctx.arc(ax, ay, 3.2, 0, Math.PI * 2);
+              ctx.moveTo(ax, ay);
+              ctx.lineTo(
+                ax - headLen * Math.cos(angle - Math.PI / 6),
+                ay - headLen * Math.sin(angle - Math.PI / 6)
+              );
+              ctx.lineTo(
+                ax - headLen * Math.cos(angle + Math.PI / 6),
+                ay - headLen * Math.sin(angle + Math.PI / 6)
+              );
+              ctx.closePath();
               ctx.fill();
+              ctx.restore();
+            }
+
+            // Floating "BẠN" badge pinned to MY snake head (auto-flips below if near top edge)
+            if (isMe) {
+              ctx.save();
+              const label = 'BẠN';
+              ctx.font = '700 10px "Plus Jakarta Sans", "Be Vietnam Pro", system-ui, sans-serif';
+              const textW = ctx.measureText(label).width;
+              const pillW = textW + 10;
+              const pillH = 16;
+              const placeBelow = cy < pillH + cellH * 1.4;
+              const rawX = cx - pillW / 2;
+              const pillX = Math.max(4, Math.min(w - pillW - 4, rawX));
+              const pillY = placeBelow
+                ? Math.min(h - pillH - 4, cy + cellH * 0.85)
+                : Math.max(4, cy - cellH * 0.85 - pillH);
+
+              ctx.fillStyle = textColor;
+              ctx.globalAlpha = 0.88;
+              ctx.beginPath();
+              ctx.roundRect(pillX, pillY, pillW, pillH, 4);
+              ctx.fill();
+
+              ctx.globalAlpha = 1;
+              ctx.fillStyle = bgColor;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(label, pillX + pillW / 2, pillY + pillH / 2 + 0.5);
+              ctx.restore();
             }
           }
 
@@ -382,7 +512,7 @@ export const SnakeBattleView: React.FC<{
           <div
             className="relative border overflow-hidden select-none"
             style={{
-              width: 'min(92vw, 64vh)',
+              width: 'min(94vw, 74vh, 700px)',
               aspectRatio: '1 / 1',
               borderColor: 'var(--border-strong)',
               borderRadius: 'var(--radius)',
@@ -514,18 +644,35 @@ export const SnakeBattleView: React.FC<{
               const alive = s?.alive ?? false;
               const color = PLAYER_PALETTE[p.slotIndex % PLAYER_PALETTE.length].cssVar;
 
+              const isMeRow = p.id === me.id;
               return (
                 <div
                   key={p.id}
-                  className="py-2.5 flex items-center justify-between gap-2 text-xs"
-                  style={{ borderColor: 'var(--border)', opacity: alive ? 1 : 0.5 }}
+                  className={`py-2.5 flex items-center justify-between gap-2 text-xs ${isMeRow ? 'px-2 -mx-2' : ''}`}
+                  style={{
+                    borderColor: 'var(--border)',
+                    opacity: alive ? 1 : 0.5,
+                    backgroundColor: isMeRow ? 'var(--surface-elevated)' : 'transparent',
+                    borderRadius: isMeRow ? 'var(--radius-sm)' : undefined,
+                  }}
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <PlayerShapeMarker slotIndex={p.slotIndex} size={11} />
                     <span className="font-semibold truncate" style={{ color: 'var(--text)' }}>
                       {p.nickname}
-                      {p.id === me.id ? ' (Bạn)' : ''}
                     </span>
+                    {isMeRow && (
+                      <span
+                        className="px-1.5 py-0.5 text-[10px] font-bold shrink-0"
+                        style={{
+                          backgroundColor: 'var(--accent-ink)',
+                          color: 'var(--accent-ink-text)',
+                          borderRadius: '4px',
+                        }}
+                      >
+                        BẠN
+                      </span>
+                    )}
                   </div>
                   <div className="font-mono-num shrink-0 flex items-center gap-2">
                     <span style={{ color: alive ? color : 'var(--danger)' }}>

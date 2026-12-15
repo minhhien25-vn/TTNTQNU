@@ -2,7 +2,7 @@
 
 Ứng dụng web đấu trường mini-game đối kháng trực tuyến phong cách **Paper Minimal** (hỗ trợ Light / Soft Dark mode), bao gồm 6 trò chơi: **Cờ Caro**, **Connect 4**, **Typing Race (English)**, **Dò Mìn Tốc Độ**, **Snake Battle**, và **Đấu Trí Tốc Độ (Quiz)**.
 
-Hỗ trợ đăng ký/đăng nhập tài khoản, ghép trận nhanh, tạo phòng riêng mời qua mã 6 ký tự hoặc link, và chơi Solo với AI 3 cấp độ.
+Hỗ trợ đăng ký/đăng nhập tài khoản, ghép trận nhanh, tạo phòng riêng mời qua mã 4 số hoặc link, và chơi Solo với AI 3 cấp độ.
 
 ## Yêu cầu môi trường
 

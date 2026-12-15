@@ -60,7 +60,7 @@ export const GAME_CATALOG: GameCatalogItem[] = [
     id: 'caro',
     title: 'Cờ Caro',
     shortTitle: 'Caro',
-    description: 'Chiến thuật xếp hàng 3×3 đến 10×10 với đồng hồ lượt đi.',
+    description: 'Chiến thuật xếp hàng 3×3, 10×10, 20×20 với đồng hồ lượt đi.',
     playersLabel: '1v1',
     durationLabel: '~1–3 phút',
     minPlayers: 2,
@@ -129,8 +129,8 @@ export interface RoomConfig {
   bestOf: MatchFormat;
   turnTimeSec: number;
   // Caro
-  caroSize: number; // 3..10
-  caroWinLength: number; // 3..5
+  caroSize: number; // 3, 10, or 20
+  caroWinLength: number; // 3 or 5
   caroBlockTwoEnds: boolean;
   // Connect 4
   c4Cols: number; // 7 or 8
@@ -151,10 +151,10 @@ export interface RoomConfig {
 export function getDefaultConfig(gameId: GameId): RoomConfig {
   const catalog = GAME_CATALOG.find((g) => g.id === gameId);
   return {
-    maxPlayers: catalog?.is1v1 ? 2 : gameId === 'minesweeper' ? 4 : gameId === 'snake' ? 6 : 4,
+    maxPlayers: catalog?.maxPlayers ?? 2,
     bestOf: 1,
     turnTimeSec: 20,
-    caroSize: 5,
+    caroSize: 10,
     caroWinLength: 5,
     caroBlockTwoEnds: false,
     c4Cols: 8,

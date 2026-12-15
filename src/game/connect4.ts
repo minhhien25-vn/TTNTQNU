@@ -139,15 +139,34 @@ function getOrderedValidCols(board: C4Cell[], cols: number): number[] {
   return order;
 }
 
-function scoreWindow(window: C4Cell[], aiMark: C4Cell, oppMark: C4Cell): number {
+function scoreWindow4(
+  c0: C4Cell,
+  c1: C4Cell,
+  c2: C4Cell,
+  c3: C4Cell,
+  aiMark: C4Cell,
+  oppMark: C4Cell
+): number {
   let ai = 0;
   let opp = 0;
   let empty = 0;
-  for (const c of window) {
-    if (c === aiMark) ai++;
-    else if (c === oppMark) opp++;
-    else empty++;
-  }
+
+  if (c0 === aiMark) ai++;
+  else if (c0 === oppMark) opp++;
+  else empty++;
+
+  if (c1 === aiMark) ai++;
+  else if (c1 === oppMark) opp++;
+  else empty++;
+
+  if (c2 === aiMark) ai++;
+  else if (c2 === oppMark) opp++;
+  else empty++;
+
+  if (c3 === aiMark) ai++;
+  else if (c3 === oppMark) opp++;
+  else empty++;
+
   if (ai === 4) return 10000;
   if (ai === 3 && empty === 1) return 18;
   if (ai === 2 && empty === 2) return 4;
@@ -163,20 +182,21 @@ function evaluateC4Board(board: C4Cell[], cols: number, rows: number, aiMark: C4
   // Center column preference
   const centerCol = Math.floor(cols / 2);
   for (let r = 0; r < rows; r++) {
-    if (board[r * cols + centerCol] === aiMark) score += 6;
-    else if (board[r * cols + centerCol] === oppMark) score -= 5;
+    const cell = board[r * cols + centerCol];
+    if (cell === aiMark) score += 6;
+    else if (cell === oppMark) score -= 5;
   }
 
-  // Horizontal
+  // Horizontal (zero-allocation scalar window scoring)
   for (let r = 0; r < rows; r++) {
+    const rowOff = r * cols;
     for (let c = 0; c <= cols - 4; c++) {
-      score += scoreWindow(
-        [
-          board[r * cols + c],
-          board[r * cols + c + 1],
-          board[r * cols + c + 2],
-          board[r * cols + c + 3],
-        ],
+      const idx = rowOff + c;
+      score += scoreWindow4(
+        board[idx],
+        board[idx + 1],
+        board[idx + 2],
+        board[idx + 3],
         aiMark,
         oppMark
       );
@@ -186,13 +206,12 @@ function evaluateC4Board(board: C4Cell[], cols: number, rows: number, aiMark: C4
   // Vertical
   for (let c = 0; c < cols; c++) {
     for (let r = 0; r <= rows - 4; r++) {
-      score += scoreWindow(
-        [
-          board[r * cols + c],
-          board[(r + 1) * cols + c],
-          board[(r + 2) * cols + c],
-          board[(r + 3) * cols + c],
-        ],
+      const idx = r * cols + c;
+      score += scoreWindow4(
+        board[idx],
+        board[idx + cols],
+        board[idx + cols * 2],
+        board[idx + cols * 3],
         aiMark,
         oppMark
       );
@@ -200,15 +219,16 @@ function evaluateC4Board(board: C4Cell[], cols: number, rows: number, aiMark: C4
   }
 
   // Diagonal down-right
+  const diagDR = cols + 1;
   for (let r = 0; r <= rows - 4; r++) {
+    const rowOff = r * cols;
     for (let c = 0; c <= cols - 4; c++) {
-      score += scoreWindow(
-        [
-          board[r * cols + c],
-          board[(r + 1) * cols + c + 1],
-          board[(r + 2) * cols + c + 2],
-          board[(r + 3) * cols + c + 3],
-        ],
+      const idx = rowOff + c;
+      score += scoreWindow4(
+        board[idx],
+        board[idx + diagDR],
+        board[idx + diagDR * 2],
+        board[idx + diagDR * 3],
         aiMark,
         oppMark
       );
@@ -216,15 +236,16 @@ function evaluateC4Board(board: C4Cell[], cols: number, rows: number, aiMark: C4
   }
 
   // Diagonal up-right
+  const diagUR = 1 - cols;
   for (let r = 3; r < rows; r++) {
+    const rowOff = r * cols;
     for (let c = 0; c <= cols - 4; c++) {
-      score += scoreWindow(
-        [
-          board[r * cols + c],
-          board[(r - 1) * cols + c + 1],
-          board[(r - 2) * cols + c + 2],
-          board[(r - 3) * cols + c + 3],
-        ],
+      const idx = rowOff + c;
+      score += scoreWindow4(
+        board[idx],
+        board[idx + diagUR],
+        board[idx + diagUR * 2],
+        board[idx + diagUR * 3],
         aiMark,
         oppMark
       );
@@ -234,6 +255,14 @@ function evaluateC4Board(board: C4Cell[], cols: number, rows: number, aiMark: C4
   return score;
 }
 
+interface C4TTEntry {
+  depth: number;
+  score: number;
+  flag: 'exact' | 'lower' | 'upper';
+}
+
+const C4_TT_MAX_ENTRIES = 60_000;
+
 function alphaBetaC4(
   board: C4Cell[],
   cols: number,
@@ -242,48 +271,97 @@ function alphaBetaC4(
   alpha: number,
   beta: number,
   maximizing: boolean,
-  aiMark: C4Cell
+  aiMark: C4Cell,
+  aiBits: bigint,
+  oppBits: bigint,
+  bitShift: bigint,
+  tt: Map<bigint, C4TTEntry>
 ): number {
+  const alphaOrig = alpha;
+  const betaOrig = beta;
+  const ttKey = (aiBits << bitShift) | oppBits | (maximizing ? 1n << (bitShift * 2n) : 0n);
+  const cached = tt.get(ttKey);
+  if (cached && cached.depth >= depth) {
+    if (cached.flag === 'exact') return cached.score;
+    if (cached.flag === 'lower' && cached.score > alpha) alpha = cached.score;
+    else if (cached.flag === 'upper' && cached.score < beta) beta = cached.score;
+    if (alpha >= beta) return cached.score;
+  }
+
   const oppMark: C4Cell = aiMark === 1 ? 2 : 1;
   const validCols = getOrderedValidCols(board, cols);
   if (validCols.length === 0) return 0;
   if (depth === 0) return evaluateC4Board(board, cols, rows, aiMark);
 
+  let best: number;
   if (maximizing) {
-    let best = -Infinity;
+    best = -Infinity;
     for (const col of validCols) {
       const row = findDropRow(board, cols, rows, col);
-      board[row * cols + col] = aiMark;
+      const idx = row * cols + col;
+      board[idx] = aiMark;
       let val: number;
       if (checkConnect4Win(board, cols, rows, row, col)) {
         val = 100000 + depth * 100;
       } else {
-        val = alphaBetaC4(board, cols, rows, depth - 1, alpha, beta, false, aiMark);
+        val = alphaBetaC4(
+          board,
+          cols,
+          rows,
+          depth - 1,
+          alpha,
+          beta,
+          false,
+          aiMark,
+          aiBits | (1n << BigInt(idx)),
+          oppBits,
+          bitShift,
+          tt
+        );
       }
-      board[row * cols + col] = 0;
+      board[idx] = 0;
       if (val > best) best = val;
       if (best > alpha) alpha = best;
       if (alpha >= beta) break;
     }
-    return best;
   } else {
-    let best = Infinity;
+    best = Infinity;
     for (const col of validCols) {
       const row = findDropRow(board, cols, rows, col);
-      board[row * cols + col] = oppMark;
+      const idx = row * cols + col;
+      board[idx] = oppMark;
       let val: number;
       if (checkConnect4Win(board, cols, rows, row, col)) {
         val = -100000 - depth * 100;
       } else {
-        val = alphaBetaC4(board, cols, rows, depth - 1, alpha, beta, true, aiMark);
+        val = alphaBetaC4(
+          board,
+          cols,
+          rows,
+          depth - 1,
+          alpha,
+          beta,
+          true,
+          aiMark,
+          aiBits,
+          oppBits | (1n << BigInt(idx)),
+          bitShift,
+          tt
+        );
       }
-      board[row * cols + col] = 0;
+      board[idx] = 0;
       if (val < best) best = val;
       if (best < beta) beta = best;
       if (alpha >= beta) break;
     }
-    return best;
   }
+
+  if (tt.size < C4_TT_MAX_ENTRIES) {
+    const flag: C4TTEntry['flag'] =
+      best <= alphaOrig ? 'upper' : best >= betaOrig ? 'lower' : 'exact';
+    tt.set(ttKey, { depth, score: best, flag });
+  }
+  return best;
 }
 
 export function pickConnect4AIMove(
@@ -343,13 +421,22 @@ export function pickConnect4AIMove(
     if (oppWin) return col;
   }
 
+  let aiBits = 0n;
+  let oppBits = 0n;
+  for (let i = 0; i < board.length; i++) {
+    if (board[i] === aiMark) aiBits |= 1n << BigInt(i);
+    else if (board[i] === oppMark) oppBits |= 1n << BigInt(i);
+  }
+  const bitShift = BigInt(state.cols * state.rows);
   const depth = difficulty === 'medium' ? 4 : 6;
+  const tt = new Map<bigint, C4TTEntry>();
   let bestCol = validCols[0];
   let bestScore = -Infinity;
 
   for (const col of validCols) {
     const row = findDropRow(board, state.cols, state.rows, col);
-    board[row * state.cols + col] = aiMark;
+    const idx = row * state.cols + col;
+    board[idx] = aiMark;
     const score = alphaBetaC4(
       board,
       state.cols,
@@ -358,9 +445,13 @@ export function pickConnect4AIMove(
       -Infinity,
       Infinity,
       false,
-      aiMark
+      aiMark,
+      aiBits | (1n << BigInt(idx)),
+      oppBits,
+      bitShift,
+      tt
     );
-    board[row * state.cols + col] = 0;
+    board[idx] = 0;
     if (score > bestScore) {
       bestScore = score;
       bestCol = col;

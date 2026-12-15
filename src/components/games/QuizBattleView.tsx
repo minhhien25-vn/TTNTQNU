@@ -15,8 +15,9 @@ const CATEGORY_LABELS: Record<QuizQuestionCategory, string> = {
 export const QuizBattleView: React.FC<{
   room: RoomSnapshot;
   me: UserProfile;
+  clockOffsetMs?: number;
   onAction: (payload: Record<string, unknown>) => void;
-}> = ({ room, me, onAction }) => {
+}> = ({ room, me, clockOffsetMs = 0, onAction }) => {
   const state = room.gameState as QuizBattleState;
   const question = state.questions[state.currentIndex];
   const myState = state.players[me.id];
@@ -60,11 +61,12 @@ export const QuizBattleView: React.FC<{
 
   if (!question) return null;
 
-  const activePlayers = Object.values(state.players).filter((p) => p.alive);
+  const playerMap = new Map(room.players.map((p) => [p.id, p]));
+  const presentStates = Object.values(state.players).filter((ps) => playerMap.has(ps.playerId));
+  const activePlayers = presentStates.filter((p) => p.alive);
   const answeredCount = activePlayers.filter((p) => p.lastAnswerIndex !== null).length;
 
-  const sortedStandings = sortQuizStandings(Object.values(state.players));
-  const playerMap = new Map(room.players.map((p) => [p.id, p]));
+  const sortedStandings = sortQuizStandings(presentStates);
   const maxPoints = Math.max(1000, sortedStandings[0]?.points ?? 1000);
 
   return (
@@ -195,6 +197,7 @@ export const QuizBattleView: React.FC<{
           deadline={state.questionDeadline}
           totalSec={state.timePerQSec}
           active={state.phase === 'question' && room.status === 'playing'}
+          clockOffsetMs={clockOffsetMs}
           label={
             state.phase === 'reveal'
               ? 'Chuẩn bị sang câu tiếp theo...'

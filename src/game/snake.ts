@@ -16,6 +16,7 @@ export interface SnakeEntity {
   prevHead: GridPoint;
   dir: SnakeDir;
   pendingDir: SnakeDir;
+  dirQueue: SnakeDir[]; // 2-step turn buffer so rapid U-turns never drop inputs
   alive: boolean;
   diedAtTick: number | null;
   score: number;
@@ -35,7 +36,52 @@ export interface SnakeBattleState {
   food: GridPoint[];
   lastEvents: Array<{ type: 'crash' | 'eat'; x: number; y: number; slotIndex: number; tick: number }>;
   winnerId: string | null;
+  winReason?: 'score' | 'survival' | 'draw' | 'score_draw' | null;
   isDraw: boolean;
+}
+
+export interface WireSnakeEntity extends Omit<SnakeEntity, 'body'> {
+  body?: GridPoint[];
+  bodyPacked?: number[]; // compact flat [x0, y0, x1, y1, ...] wire encoding
+}
+
+export interface WireSnakeBattleState extends Omit<SnakeBattleState, 'snakes'> {
+  snakes: Record<string, WireSnakeEntity>;
+}
+
+export function packSnakeStateForWire(state: SnakeBattleState): WireSnakeBattleState {
+  const snakes: Record<string, WireSnakeEntity> = {};
+  for (const [id, s] of Object.entries(state.snakes)) {
+    const bodyPacked = new Array<number>(s.body.length * 2);
+    for (let i = 0; i < s.body.length; i++) {
+      bodyPacked[i * 2] = s.body[i].x;
+      bodyPacked[i * 2 + 1] = s.body[i].y;
+    }
+    const { body: _ignored, ...rest } = s;
+    snakes[id] = { ...rest, bodyPacked };
+  }
+  return { ...state, snakes };
+}
+
+export function unpackSnakeStateFromWire(raw: unknown): SnakeBattleState {
+  const st = raw as WireSnakeBattleState;
+  if (!st || !st.snakes) return raw as SnakeBattleState;
+  const snakes: Record<string, SnakeEntity> = {};
+  for (const [id, s] of Object.entries(st.snakes)) {
+    if (Array.isArray(s.body)) {
+      snakes[id] = s as SnakeEntity;
+    } else if (Array.isArray(s.bodyPacked)) {
+      const body: GridPoint[] = [];
+      for (let i = 0; i + 1 < s.bodyPacked.length; i += 2) {
+        body.push({ x: s.bodyPacked[i], y: s.bodyPacked[i + 1] });
+      }
+      const { bodyPacked: _ignored, ...rest } = s;
+      snakes[id] = { ...rest, body };
+    } else {
+      snakes[id] = { ...(s as SnakeEntity), body: [] };
+    }
+  }
+  return { ...st, snakes };
 }
 
 const OPPOSITE: Record<SnakeDir, SnakeDir> = {
@@ -66,24 +112,36 @@ export function createSnakeBattleState(
   now = Date.now()
 ): SnakeBattleState {
   const count = playerIds.length;
-  // Scale grid smoothly when > 4 players
-  const cols = count > 4 ? 34 : 26;
-  const rows = count > 4 ? 34 : 26;
+  // Spacious Tron maps (1v1 to 8p) and slightly expanded Arena maps for comfortable food chasing
+  const gridSize =
+    mode === 'tron'
+      ? count <= 2
+        ? 44
+        : count <= 4
+          ? 48
+          : 54
+      : count <= 4
+        ? 32
+        : 38;
+  const cols = gridSize;
+  const rows = gridSize;
 
-  // Place players symmetrically around inset perimeter, facing inward into wide open arena (>= 8 tiles open)
-  const margin = 5;
-  const midX = Math.floor(cols / 2);
-  const midY = Math.floor(rows / 2);
+  // Staggered lanes so opposing snakes NEVER spawn directly head-on on the same row/column
+  const margin = Math.max(5, Math.floor(cols * 0.14));
+  const laneA = Math.floor(rows * 0.3);
+  const laneB = Math.floor(rows * 0.7);
+  const laneC = Math.floor(rows * 0.56);
+  const laneD = Math.floor(rows * 0.44);
 
   const spawnTemplates: Array<{ x: number; y: number; dir: SnakeDir }> = [
-    { x: margin, y: midY, dir: 'right' },
-    { x: cols - 1 - margin, y: midY, dir: 'left' },
-    { x: midX, y: margin, dir: 'down' },
-    { x: midX, y: rows - 1 - margin, dir: 'up' },
-    { x: margin, y: margin, dir: 'right' },
-    { x: cols - 1 - margin, y: rows - 1 - margin, dir: 'left' },
-    { x: cols - 1 - margin, y: margin, dir: 'down' },
-    { x: margin, y: rows - 1 - margin, dir: 'up' },
+    { x: margin, y: laneA, dir: 'right' },
+    { x: cols - 1 - margin, y: laneB, dir: 'left' },
+    { x: laneB, y: margin, dir: 'down' },
+    { x: laneA, y: rows - 1 - margin, dir: 'up' },
+    { x: margin, y: laneC, dir: 'right' },
+    { x: cols - 1 - margin, y: laneD, dir: 'left' },
+    { x: laneD, y: margin, dir: 'down' },
+    { x: laneC, y: rows - 1 - margin, dir: 'up' },
   ];
 
   const snakes: Record<string, SnakeEntity> = {};
@@ -102,6 +160,7 @@ export function createSnakeBattleState(
       prevHead: { ...body[0] },
       dir: sp.dir,
       pendingDir: sp.dir,
+      dirQueue: [],
       alive: true,
       diedAtTick: null,
       score: 0,
@@ -112,7 +171,7 @@ export function createSnakeBattleState(
   const rng = createRng(seed);
   const food: GridPoint[] = [];
   if (mode === 'arena') {
-    const foodCount = Math.max(2, Math.min(5, Math.ceil(count / 2) + 1));
+    const foodCount = Math.max(3, Math.min(6, Math.ceil(count / 2) + 2));
     for (let i = 0; i < foodCount; i++) {
       const pt = spawnFoodPoint(cols, rows, snakes, food, rng);
       if (pt) food.push(pt);
@@ -125,13 +184,14 @@ export function createSnakeBattleState(
     cols,
     rows,
     tick: 0,
-    tickMs: mode === 'tron' ? 115 : 130,
+    tickMs: mode === 'tron' ? 95 : 120,
     countdownEnd: now + 3000,
     started: false,
     snakes,
     food,
     lastEvents: [],
     winnerId: null,
+    winReason: null,
     isDraw: false,
   };
 }
@@ -174,14 +234,27 @@ export function setSnakeDirection(
 ): SnakeBattleState {
   const snake = state.snakes[playerId];
   if (!snake || !snake.alive) return state;
-  if (isOppositeDir(snake.dir, dir)) return state;
+
+  const queue = [...(snake.dirQueue ?? [])];
+  const lastPlanned = queue.length > 0 ? queue[queue.length - 1] : snake.dir;
+  if (dir === lastPlanned || isOppositeDir(lastPlanned, dir)) {
+    return state;
+  }
+
+  if (queue.length < 2) {
+    queue.push(dir);
+  } else {
+    queue[1] = dir;
+  }
+
   return {
     ...state,
     snakes: {
       ...state.snakes,
       [playerId]: {
         ...snake,
-        pendingDir: dir,
+        dirQueue: queue,
+        pendingDir: queue[0],
       },
     },
   };
@@ -206,16 +279,19 @@ export function stepSnakeTick(
       ...s,
       body: s.body.map((pt) => ({ ...pt })),
       prevHead: { ...s.body[0] },
+      dirQueue: [...(s.dirQueue ?? [])],
     };
     if (s.alive) aliveIds.push(id);
   }
 
-  // Compute next heads
+  // Compute next heads (pop 1 turn from 2-step dirQueue if present)
   const nextHeads: Record<string, GridPoint> = {};
   for (const id of aliveIds) {
     const s = nextSnakes[id];
-    const dir = isOppositeDir(s.dir, s.pendingDir) ? s.dir : s.pendingDir;
+    let desired = s.dirQueue.length > 0 ? s.dirQueue.shift()! : s.pendingDir;
+    const dir = isOppositeDir(s.dir, desired) ? s.dir : desired;
     s.dir = dir;
+    s.pendingDir = s.dirQueue[0] ?? dir;
     const v = DIR_VEC[dir];
     nextHeads[id] = { x: s.body[0].x + v.x, y: s.body[0].y + v.y };
   }
@@ -267,7 +343,7 @@ export function stepSnakeTick(
   }
 
   // Apply movement or crash
-  let scoreWinner: string | null = null;
+  const scoreWinners: string[] = [];
   for (const id of aliveIds) {
     const s = nextSnakes[id];
     if (crashed.has(id)) {
@@ -305,7 +381,7 @@ export function stepSnakeTick(
         const replacement = spawnFoodPoint(state.cols, state.rows, nextSnakes, food, rng);
         if (replacement) food.push(replacement);
         if (s.score >= state.targetScore) {
-          scoreWinner = id;
+          scoreWinners.push(id);
         }
       }
       if (s.growPending > 0) {
@@ -317,15 +393,22 @@ export function stepSnakeTick(
   }
 
   const remainingAlive = Object.values(nextSnakes).filter((s) => s.alive);
-  let winnerId: string | null = scoreWinner;
+  let winnerId: string | null = null;
+  let winReason: SnakeBattleState['winReason'] = null;
   let isDraw = false;
 
-  if (!winnerId) {
-    if (remainingAlive.length === 1 && Object.keys(nextSnakes).length > 1) {
-      winnerId = remainingAlive[0].playerId;
-    } else if (remainingAlive.length === 0) {
-      isDraw = true;
-    }
+  if (scoreWinners.length === 1) {
+    winnerId = scoreWinners[0];
+    winReason = 'score';
+  } else if (scoreWinners.length > 1) {
+    isDraw = true;
+    winReason = 'score_draw';
+  } else if (remainingAlive.length === 1 && Object.keys(nextSnakes).length > 1) {
+    winnerId = remainingAlive[0].playerId;
+    winReason = 'survival';
+  } else if (remainingAlive.length === 0) {
+    isDraw = true;
+    winReason = 'draw';
   }
 
   return {
@@ -336,6 +419,7 @@ export function stepSnakeTick(
     food,
     lastEvents: events,
     winnerId,
+    winReason,
     isDraw,
   };
 }

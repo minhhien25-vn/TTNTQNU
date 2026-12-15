@@ -228,9 +228,9 @@ export function applyMinesweeperAction(
     if (state.map.mineMask[action.index]) {
       lastExplodedCell = action.index;
       penalties += 1;
+      revealed[action.index] = true;
       if (state.penalty === 'eliminate') {
         eliminated = true;
-        revealed[action.index] = true;
       } else {
         frozenUntil = now + 5000;
         flagged[action.index] = true;
@@ -250,9 +250,9 @@ export function applyMinesweeperAction(
       if (state.map.mineMask[n]) {
         lastExplodedCell = n;
         penalties += 1;
+        revealed[n] = true;
         if (state.penalty === 'eliminate') {
           eliminated = true;
-          revealed[n] = true;
           break;
         } else {
           frozenUntil = now + 5000;
@@ -327,60 +327,115 @@ export function stepMinesweeperBot(
     };
   }
 
-  // Decide next action via deductive Minesweeper logic
+  // Decide next action via fair deductive Minesweeper logic (NEVER peeks at mineMask)
   const { rows, cols, adjacent } = state.map;
+  const totalCells = rows * cols;
   let chosenAction: { type: 'reveal' | 'flag'; index: number } | null = null;
 
-  // Scan frontier revealed numbered cells
-  const frontierSafe: number[] = [];
-  const frontierMines: number[] = [];
-  const unrevealedFrontier: number[] = [];
+  interface FrontierConstraint {
+    hidden: number[];
+    remainingMines: number;
+  }
 
-  for (let i = 0; i < rows * cols; i++) {
+  const frontierSafe = new Set<number>();
+  const frontierMines = new Set<number>();
+  const constraints: FrontierConstraint[] = [];
+
+  for (let i = 0; i < totalCells; i++) {
     if (!player.revealed[i] || adjacent[i] <= 0) continue;
     const neighbors = getNeighbors(i, rows, cols);
     const hidden = neighbors.filter((n) => !player.revealed[n] && !player.flagged[n]);
     const flags = neighbors.filter((n) => player.flagged[n]);
 
     if (hidden.length > 0) {
-      for (const h of hidden) unrevealedFrontier.push(h);
-      if (flags.length === adjacent[i]) {
-        frontierSafe.push(...hidden);
-      } else if (flags.length + hidden.length === adjacent[i]) {
-        frontierMines.push(...hidden);
+      const remainingMines = adjacent[i] - flags.length;
+      if (remainingMines <= 0) {
+        for (const h of hidden) frontierSafe.add(h);
+      } else if (remainingMines >= hidden.length) {
+        for (const h of hidden) frontierMines.add(h);
+      } else {
+        constraints.push({ hidden, remainingMines });
       }
     }
   }
 
-  if (frontierSafe.length > 0) {
-    chosenAction = {
-      type: 'reveal',
-      index: frontierSafe[Math.floor(rng() * frontierSafe.length)],
-    };
-  } else if (frontierMines.length > 0) {
-    chosenAction = {
-      type: 'flag',
-      index: frontierMines[Math.floor(rng() * frontierMines.length)],
-    };
-  } else {
-    // Fallback pick: Hard/Medium rarely hit mines, Easy occasionally guesses wrong
-    const allSafeHidden: number[] = [];
-    const allHidden: number[] = [];
-    for (let i = 0; i < rows * cols; i++) {
-      if (!player.revealed[i] && !player.flagged[i]) {
-        allHidden.push(i);
-        if (!state.map.mineMask[i]) allSafeHidden.push(i);
+  // Step 2: Pairwise subset deduction for Medium & Hard (solves 1-2-1, 1-2-2-1, corners fairly)
+  if (frontierSafe.size === 0 && frontierMines.size === 0 && difficulty !== 'easy') {
+    for (let a = 0; a < constraints.length; a++) {
+      const ca = constraints[a];
+      for (let b = 0; b < constraints.length; b++) {
+        if (a === b) continue;
+        const cb = constraints[b];
+        if (ca.hidden.length >= cb.hidden.length) continue;
+
+        // Check if ca.hidden is a strict subset of cb.hidden
+        const isSubset = ca.hidden.every((cell) => cb.hidden.includes(cell));
+        if (!isSubset) continue;
+
+        const diff = cb.hidden.filter((cell) => !ca.hidden.includes(cell));
+        const mineDiff = cb.remainingMines - ca.remainingMines;
+
+        if (mineDiff === 0) {
+          for (const d of diff) frontierSafe.add(d);
+        } else if (mineDiff === diff.length) {
+          for (const d of diff) frontierMines.add(d);
+        }
       }
     }
+  }
 
-    const accuracy = difficulty === 'hard' ? 0.96 : difficulty === 'medium' ? 0.86 : 0.72;
-    if (allSafeHidden.length > 0 && rng() < accuracy) {
-      // Prefer frontier safe cell for realism
-      const safeFrontier = unrevealedFrontier.filter((i) => !state.map.mineMask[i]);
-      const pool = safeFrontier.length > 0 ? safeFrontier : allSafeHidden;
-      chosenAction = { type: 'reveal', index: pool[Math.floor(rng() * pool.length)] };
-    } else if (allHidden.length > 0) {
-      chosenAction = { type: 'reveal', index: allHidden[Math.floor(rng() * allHidden.length)] };
+  const safeArr = Array.from(frontierSafe);
+  const mineArr = Array.from(frontierMines);
+
+  if (safeArr.length > 0) {
+    chosenAction = {
+      type: 'reveal',
+      index: safeArr[Math.floor(rng() * safeArr.length)],
+    };
+  } else if (mineArr.length > 0) {
+    chosenAction = {
+      type: 'flag',
+      index: mineArr[Math.floor(rng() * mineArr.length)],
+    };
+  } else {
+    // Step 3: Fair probabilistic guess using only visible frontier constraints + global mine density
+    const allHidden: number[] = [];
+    for (let i = 0; i < totalCells; i++) {
+      if (!player.revealed[i] && !player.flagged[i]) allHidden.push(i);
+    }
+
+    if (allHidden.length > 0) {
+      if (difficulty === 'easy') {
+        chosenAction = { type: 'reveal', index: allHidden[Math.floor(rng() * allHidden.length)] };
+      } else {
+        const remainingMinesTotal = Math.max(0, state.mines - player.flagCount);
+        const globalRisk = remainingMinesTotal / Math.max(1, allHidden.length);
+        const cellRisk = new Map<number, number>();
+
+        for (const c of constraints) {
+          const pMine = c.remainingMines / c.hidden.length;
+          for (const idx of c.hidden) {
+            const prev = cellRisk.get(idx);
+            cellRisk.set(idx, prev === undefined ? pMine : Math.max(prev, pMine));
+          }
+        }
+
+        let bestRisk = Number.POSITIVE_INFINITY;
+        let bestCandidates: number[] = [];
+        for (const idx of allHidden) {
+          const risk = cellRisk.get(idx) ?? globalRisk;
+          if (risk < bestRisk - 1e-6) {
+            bestRisk = risk;
+            bestCandidates = [idx];
+          } else if (Math.abs(risk - bestRisk) <= 1e-6) {
+            bestCandidates.push(idx);
+          }
+        }
+        chosenAction = {
+          type: 'reveal',
+          index: bestCandidates[Math.floor(rng() * bestCandidates.length)],
+        };
+      }
     }
   }
 

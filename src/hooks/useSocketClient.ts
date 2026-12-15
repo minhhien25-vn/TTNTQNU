@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { DirectoryUser, OnlineStats, RoomInviteEvent, ServerMessage } from '../game/protocol';
+import { unpackSnakeStateFromWire } from '../game/snake';
+import { soundEngine } from '../utils/sound';
 import type {
   AIDifficulty,
   GameId,
@@ -9,10 +12,7 @@ import type {
   UserProfile,
 } from '../game/types';
 
-export interface OnlineStats {
-  total: number;
-  byGame: Record<GameId, number>;
-}
+export type { OnlineStats };
 
 const DEFAULT_ONLINE: OnlineStats = {
   total: 1,
@@ -36,7 +36,11 @@ export function useSocketClient(
 
   const [connected, setConnected] = useState(false);
   const [pingMs, setPingMs] = useState<number | null>(null);
+  const [clockOffsetMs, setClockOffsetMs] = useState<number>(0);
   const [onlineStats, setOnlineStats] = useState<OnlineStats>(DEFAULT_ONLINE);
+  const [usersDirectory, setUsersDirectory] = useState<DirectoryUser[]>([]);
+  const [totalRegistered, setTotalRegistered] = useState<number>(0);
+  const [incomingInvites, setIncomingInvites] = useState<RoomInviteEvent[]>([]);
   const [room, setRoom] = useState<RoomSnapshot | null>(null);
   const [matchmaking, setMatchmaking] = useState<MatchmakingStatus>({
     searching: false,
@@ -98,16 +102,33 @@ export function useSocketClient(
 
       ws.onmessage = (ev) => {
         try {
-          const msg = JSON.parse(String(ev.data)) as { type: string; payload?: unknown };
+          const msg = JSON.parse(String(ev.data)) as ServerMessage;
           if (msg.type === 'pong') {
-            const p = msg.payload as { clientTs: number };
-            setPingMs(Math.max(1, Date.now() - p.clientTs));
+            setPingMs(Math.max(1, Date.now() - msg.payload.clientTs));
           } else if (msg.type === 'online_stats') {
-            setOnlineStats(msg.payload as OnlineStats);
+            setOnlineStats(msg.payload);
+          } else if (msg.type === 'users_directory') {
+            setUsersDirectory(msg.payload.users);
+            setTotalRegistered(msg.payload.totalRegistered ?? msg.payload.users.length);
+          } else if (msg.type === 'room_invite_received') {
+            const inv = msg.payload;
+            soundEngine.playPaperTap(1.25);
+            setIncomingInvites((prev) => {
+              const filtered = prev.filter((x) => x.roomCode !== inv.roomCode || x.fromUserId !== inv.fromUserId);
+              return [...filtered.slice(-3), inv];
+            });
           } else if (msg.type === 'room_state') {
-            setRoom(msg.payload as RoomSnapshot);
+            const rawSnap = msg.payload;
+            const snap =
+              rawSnap.gameId === 'snake' && rawSnap.gameState
+                ? { ...rawSnap, gameState: unpackSnakeStateFromWire(rawSnap.gameState) }
+                : rawSnap;
+            if (typeof snap.serverTime === 'number' && Number.isFinite(snap.serverTime)) {
+              setClockOffsetMs(snap.serverTime - Date.now());
+            }
+            setRoom(snap);
           } else if (msg.type === 'matchmaking_status') {
-            setMatchmaking(msg.payload as MatchmakingStatus);
+            setMatchmaking(msg.payload);
           } else if (msg.type === 'matchmaking_matched') {
             setMatchmaking({
               searching: false,
@@ -117,21 +138,17 @@ export function useSocketClient(
               elapsedSec: 0,
             });
           } else if (msg.type === 'room_reaction') {
-            const evt = msg.payload as ReactionEvent;
-            setReactions((prev) => [...prev.slice(-8), evt]);
+            setReactions((prev) => [...prev.slice(-8), msg.payload]);
           } else if (msg.type === 'error') {
-            const err = msg.payload as { message: string };
-            setToastError(err.message);
+            setToastError(msg.payload.message);
           } else if (msg.type === 'auth_error') {
             authRejected = true;
-            const err = msg.payload as { message?: string };
-            if (err?.message) setToastError(err.message);
+            if (msg.payload?.message) setToastError(msg.payload.message);
             setRoom(null);
             onAuthErrorRef.current?.();
           } else if (msg.type === 'kicked') {
-            const err = msg.payload as { message: string };
             setRoom(null);
-            setToastError(err.message);
+            setToastError(msg.payload.message);
           }
         } catch {
           // ignore malformed frames
@@ -168,12 +185,6 @@ export function useSocketClient(
       }
     };
   }, [profile?.id, authToken]);
-
-  // Sync profile edits over open socket
-  useEffect(() => {
-    if (!profile || !connected) return;
-    sendRaw('update_profile', { nickname: profile.nickname, avatarId: profile.avatarId });
-  }, [profile?.nickname, profile?.avatarId, connected, sendRaw]);
 
   // Auto-clear toast errors
   useEffect(() => {
@@ -253,6 +264,17 @@ export function useSocketClient(
     [sendRaw]
   );
 
+  const invitePlayer = useCallback(
+    (targetUserId: string) => {
+      sendRaw('room_invite', { targetUserId });
+    },
+    [sendRaw]
+  );
+
+  const dismissInvite = useCallback((inviteId: string) => {
+    setIncomingInvites((prev) => prev.filter((x) => x.id !== inviteId));
+  }, []);
+
   const joinMatchmaking = useCallback(
     (gameId: GameId, configOverrides?: Partial<RoomConfig>) => {
       sendRaw('matchmaking_join', { gameId, configOverrides });
@@ -274,7 +296,11 @@ export function useSocketClient(
   return {
     connected,
     pingMs,
+    clockOffsetMs,
     onlineStats,
+    usersDirectory,
+    totalRegistered,
+    incomingInvites,
     room,
     matchmaking,
     reactions,
@@ -292,6 +318,8 @@ export function useSocketClient(
     voteRematch,
     backToLobby,
     sendReaction,
+    invitePlayer,
+    dismissInvite,
     joinMatchmaking,
     cancelMatchmaking,
   };

@@ -8,19 +8,38 @@ import { soundEngine } from '../../utils/sound';
 export const MinesweeperView: React.FC<{
   room: RoomSnapshot;
   me: UserProfile;
+  clockOffsetMs?: number;
   onAction: (payload: Record<string, unknown>) => void;
-}> = ({ room, me, onAction }) => {
+}> = ({ room, me, clockOffsetMs = 0, onAction }) => {
   const state = room.gameState as MinesweeperGameState;
   const myState = state.players[me.id];
   const [flagMode, setFlagMode] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => Date.now() + clockOffsetMs);
   const [shockwaveIdx, setShockwaveIdx] = useState<number | null>(null);
+  const shockwaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevPenaltiesRef = useRef<number>(myState?.penalties ?? 0);
 
+  // Reset local penalty tracker on rematch / new round
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 200);
-    return () => clearInterval(id);
+    prevPenaltiesRef.current = 0;
+    setShockwaveIdx(null);
+    if (shockwaveTimerRef.current) {
+      clearTimeout(shockwaveTimerRef.current);
+      shockwaveTimerRef.current = null;
+    }
+  }, [room.roundNumber, state.seed]);
+
+  useEffect(() => {
+    return () => {
+      if (shockwaveTimerRef.current) clearTimeout(shockwaveTimerRef.current);
+    };
   }, []);
+
+  useEffect(() => {
+    setNow(Date.now() + clockOffsetMs);
+    const id = setInterval(() => setNow(Date.now() + clockOffsetMs), 200);
+    return () => clearInterval(id);
+  }, [clockOffsetMs]);
 
   useEffect(() => {
     if (!myState) return;
@@ -29,7 +48,11 @@ export const MinesweeperView: React.FC<{
       soundEngine.playHit(true);
       if (myState.lastExplodedCell !== null) {
         setShockwaveIdx(myState.lastExplodedCell);
-        setTimeout(() => setShockwaveIdx(null), 550);
+        if (shockwaveTimerRef.current) clearTimeout(shockwaveTimerRef.current);
+        shockwaveTimerRef.current = setTimeout(() => {
+          setShockwaveIdx(null);
+          shockwaveTimerRef.current = null;
+        }, 550);
       }
     }
   }, [myState?.penalties, myState?.lastExplodedCell]);
@@ -216,6 +239,7 @@ export const MinesweeperView: React.FC<{
                 const flagged = myState.flagged[idx];
                 const isMine = state.map.mineMask[idx];
                 const adj = state.map.adjacent[idx];
+                const showEndMine = room.status !== 'playing' && isMine && !revealed;
                 const showShock = shockwaveIdx === idx;
                 const numColor = adj >= 1 && adj <= 8 ? `var(--ms-${adj})` : 'var(--text)';
 
@@ -225,9 +249,11 @@ export const MinesweeperView: React.FC<{
                     : adj > 0
                       ? `Số ${adj}`
                       : 'Ô trống'
-                  : flagged
-                    ? 'Đã cắm cờ'
-                    : 'Chưa mở';
+                  : showEndMine
+                    ? 'Vị trí mìn'
+                    : flagged
+                      ? 'Đã cắm cờ'
+                      : 'Chưa mở';
 
                 return (
                   <button
@@ -246,9 +272,13 @@ export const MinesweeperView: React.FC<{
                         ? isMine
                           ? 'var(--danger-soft)'
                           : 'var(--paper-tile-opened)'
-                        : 'var(--paper-tile)',
-                      boxShadow: revealed ? 'none' : 'var(--paper-tile-shadow)',
-                      border: revealed ? '1px solid var(--border)' : '1px solid var(--border)',
+                        : showEndMine
+                          ? flagged
+                            ? 'var(--success-soft)'
+                            : 'var(--danger-soft)'
+                          : 'var(--paper-tile)',
+                      boxShadow: revealed || showEndMine ? 'none' : 'var(--paper-tile-shadow)',
+                      border: '1px solid var(--border)',
                       color: numColor,
                     }}
                   >
@@ -266,6 +296,11 @@ export const MinesweeperView: React.FC<{
                       ) : adj > 0 ? (
                         adj
                       ) : null
+                    ) : showEndMine ? (
+                      <MineSvg
+                        size={state.cols >= 15 ? 12 : 16}
+                        color={flagged ? 'var(--success)' : 'var(--danger)'}
+                      />
                     ) : flagged ? (
                       <FlagSvg size={state.cols >= 15 ? 11 : 14} />
                     ) : null}

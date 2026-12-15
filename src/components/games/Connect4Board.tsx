@@ -8,8 +8,9 @@ import { soundEngine } from '../../utils/sound';
 export const Connect4Board: React.FC<{
   room: RoomSnapshot;
   me: UserProfile;
+  clockOffsetMs?: number;
   onAction: (payload: Record<string, unknown>) => void;
-}> = ({ room, me, onAction }) => {
+}> = ({ room, me, clockOffsetMs = 0, onAction }) => {
   const state = room.gameState as Connect4State;
   const maskId = useId();
   const myPlayer = room.players.find((p) => p.id === me.id);
@@ -64,6 +65,19 @@ export const Connect4Board: React.FC<{
   const vbWidth = state.cols * cellUnit;
   const vbHeight = state.rows * cellUnit;
 
+  // Compute SVG winning strike-through line coordinates matching the board viewBox
+  let strikeLine: { x1: number; y1: number; x2: number; y2: number } | null = null;
+  if (state.winningCells && state.winningCells.length >= 2) {
+    const first = state.winningCells[0];
+    const last = state.winningCells[state.winningCells.length - 1];
+    strikeLine = {
+      x1: first.col * cellUnit + cellUnit / 2,
+      y1: first.row * cellUnit + cellUnit / 2,
+      x2: last.col * cellUnit + cellUnit / 2,
+      y2: last.row * cellUnit + cellUnit / 2,
+    };
+  }
+
   return (
     <div className="max-w-3xl mx-auto px-3 sm:px-6 py-4 sm:py-6 flex flex-col items-center gap-4 animate-screen-in">
       {/* Players HUD */}
@@ -104,6 +118,7 @@ export const Connect4Board: React.FC<{
         deadline={state.turnDeadline}
         totalSec={state.turnTimeSec}
         active={room.status === 'playing' && state.winnerSlot === null}
+        clockOffsetMs={clockOffsetMs}
         label={`Connect 4 (${state.cols}×${state.rows}) · Phím tắt 1–${state.cols}`}
       />
 
@@ -237,6 +252,33 @@ export const Connect4Board: React.FC<{
                   strokeWidth="2.2"
                 />
               ))
+            )}
+            {strikeLine && (
+              <>
+                <line
+                  x1={strikeLine.x1}
+                  y1={strikeLine.y1}
+                  x2={strikeLine.x2}
+                  y2={strikeLine.y2}
+                  stroke="var(--surface)"
+                  strokeWidth="22"
+                  strokeLinecap="round"
+                  opacity="0.9"
+                  className="animate-ink-strike"
+                  style={{ animationDelay: '220ms' }}
+                />
+                <line
+                  x1={strikeLine.x1}
+                  y1={strikeLine.y1}
+                  x2={strikeLine.x2}
+                  y2={strikeLine.y2}
+                  stroke={state.winnerSlot === 0 ? 'var(--p0)' : 'var(--p1)'}
+                  strokeWidth="12"
+                  strokeLinecap="round"
+                  className="animate-ink-strike"
+                  style={{ animationDelay: '220ms' }}
+                />
+              </>
             )}
           </svg>
 

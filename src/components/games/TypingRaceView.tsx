@@ -8,8 +8,9 @@ import { soundEngine } from '../../utils/sound';
 export const TypingRaceView: React.FC<{
   room: RoomSnapshot;
   me: UserProfile;
+  clockOffsetMs?: number;
   onAction: (payload: Record<string, unknown>) => void;
-}> = ({ room, me, onAction }) => {
+}> = ({ room, me, clockOffsetMs = 0, onAction }) => {
   const state = room.gameState as TypingRaceState;
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -17,8 +18,15 @@ export const TypingRaceView: React.FC<{
   const [totalKeystrokes, setTotalKeystrokes] = useState(0);
   const [errorCount, setErrorCount] = useState(0);
   const [shakeError, setShakeError] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
+  const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [now, setNow] = useState(() => Date.now() + clockOffsetMs);
   const lastCountdownBeepRef = useRef<number>(-1);
+
+  useEffect(() => {
+    return () => {
+      if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+    };
+  }, []);
 
   // Reset local typing state on new round & focus input immediately
   useEffect(() => {
@@ -29,10 +37,10 @@ export const TypingRaceView: React.FC<{
     inputRef.current?.focus();
   }, [room.roundNumber, state.text]);
 
-  // Countdown tick
+  // Countdown tick (synchronized with server clock offset)
   useEffect(() => {
     const id = setInterval(() => {
-      const t = Date.now();
+      const t = Date.now() + clockOffsetMs;
       setNow(t);
       const rem = Math.ceil((state.countdownEnd - t) / 1000);
       if (rem >= 1 && rem <= 3 && rem !== lastCountdownBeepRef.current) {
@@ -44,7 +52,7 @@ export const TypingRaceView: React.FC<{
       }
     }, 80);
     return () => clearInterval(id);
-  }, [state.countdownEnd]);
+  }, [state.countdownEnd, clockOffsetMs]);
 
   const countdownSec = Math.ceil((state.countdownEnd - now) / 1000);
   const isStarted = countdownSec <= 0;
@@ -86,8 +94,9 @@ export const TypingRaceView: React.FC<{
 
   const applyTypedValue = (nextVal: string) => {
     if (!isStarted || room.status !== 'playing') return;
+    // Do not penalize accuracy a second time when pressing Backspace to fix a typo
     const addedLen = Math.max(0, nextVal.length - typed.length);
-    const nextTotal = totalKeystrokes + (addedLen > 0 ? addedLen : 1);
+    const nextTotal = totalKeystrokes + addedLen;
 
     // Check longest correct prefix
     let nextPrefix = 0;
@@ -99,13 +108,17 @@ export const TypingRaceView: React.FC<{
       nextPrefix++;
     }
 
-    const isErrorNow = nextVal.length > nextPrefix && nextVal.length >= typed.length;
+    const isErrorNow = nextVal.length > nextPrefix && nextVal.length > typed.length;
     let nextErrors = errorCount;
     if (isErrorNow) {
       nextErrors += 1;
       soundEngine.playKeystroke(true);
       setShakeError(true);
-      setTimeout(() => setShakeError(false), 220);
+      if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+      shakeTimerRef.current = setTimeout(() => {
+        setShakeError(false);
+        shakeTimerRef.current = null;
+      }, 220);
     } else if (nextPrefix > correctPrefix) {
       soundEngine.playKeystroke(false);
     }
@@ -116,6 +129,7 @@ export const TypingRaceView: React.FC<{
 
     onAction({
       progressIndex: nextPrefix,
+      typed: nextVal.slice(0, state.text.length + 12),
       totalKeystrokes: nextTotal,
       errorCount: nextErrors,
     });

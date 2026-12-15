@@ -1,13 +1,18 @@
 import React from 'react';
 import { PLAYER_PALETTE, type GameId, type PlayerShape } from '../game/types';
 
+function safeIndex(value: number, modulo: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.abs(Math.trunc(value)) % modulo;
+}
+
 export const GeometricAvatar: React.FC<{
   avatarId: number;
   size?: number;
   accentColor?: string;
   className?: string;
 }> = ({ avatarId, size = 36, accentColor, className = '' }) => {
-  const id = Math.abs(avatarId) % 8;
+  const id = safeIndex(avatarId, PLAYER_PALETTE.length);
   const stroke = accentColor || PLAYER_PALETTE[id].cssVar;
 
   return (
@@ -88,7 +93,7 @@ export const PlayerShapeMarker: React.FC<{
   shapeOverride?: PlayerShape;
   className?: string;
 }> = ({ slotIndex, size = 14, shapeOverride, className = '' }) => {
-  const entry = PLAYER_PALETTE[Math.abs(slotIndex) % PLAYER_PALETTE.length];
+  const entry = PLAYER_PALETTE[safeIndex(slotIndex, PLAYER_PALETTE.length)];
   const shape = shapeOverride ?? entry.shape;
   const color = entry.cssVar;
 

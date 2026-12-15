@@ -9,8 +9,9 @@ import { ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
 export const CaroBoard: React.FC<{
   room: RoomSnapshot;
   me: UserProfile;
+  clockOffsetMs?: number;
   onAction: (payload: Record<string, unknown>) => void;
-}> = ({ room, me, onAction }) => {
+}> = ({ room, me, clockOffsetMs = 0, onAction }) => {
   const state = room.gameState as CaroState;
   const myPlayer = room.players.find((p) => p.id === me.id);
   const mySlot = myPlayer?.slotIndex ?? -1;
@@ -59,7 +60,9 @@ export const CaroBoard: React.FC<{
     };
   }
 
-  const showZoomControls = state.size >= 7;
+  const showZoomControls = state.size >= 10;
+  const isDenseBoard = state.size >= 15;
+  const baseBoardSize = isDenseBoard ? 'min(94vw, 72vh, 660px)' : 'min(92vw, 62vh, 560px)';
 
   return (
     <div className="max-w-3xl mx-auto px-3 sm:px-6 py-4 sm:py-6 flex flex-col items-center gap-4 animate-screen-in">
@@ -117,6 +120,7 @@ export const CaroBoard: React.FC<{
           deadline={state.turnDeadline}
           totalSec={state.turnTimeSec}
           active={room.status === 'playing' && state.winnerSlot === null}
+          clockOffsetMs={clockOffsetMs}
           label={`Bàn ${state.size}×${state.size} · Thắng ${state.winLength} ô liên tiếp${state.blockTwoEnds ? ' · Chặn 2 đầu' : ''}`}
         />
       </div>
@@ -158,16 +162,14 @@ export const CaroBoard: React.FC<{
 
       {/* Board viewport */}
       <div
-        className="w-full flex justify-center overflow-auto pb-2"
+        className="w-full overflow-auto pb-2"
         style={{ touchAction: zoom > 1 ? 'pan-x pan-y' : 'manipulation' }}
       >
         <div
-          className="relative border select-none overflow-hidden"
+          className="relative border select-none overflow-hidden mx-auto"
           style={{
-            width: `min(92vw, 62vh)`,
+            width: zoom > 1 ? `calc(${baseBoardSize} * ${zoom})` : baseBoardSize,
             aspectRatio: '1 / 1',
-            transform: zoom > 1 ? `scale(${zoom})` : undefined,
-            transformOrigin: 'top center',
             backgroundColor: 'var(--surface)',
             borderColor: 'var(--border-strong)',
             borderRadius: 'var(--radius)',
@@ -222,14 +224,14 @@ export const CaroBoard: React.FC<{
                   )}
 
                   {cell === 1 && (
-                    <svg viewBox="0 0 40 40" className="w-[68%] h-[68%]" aria-hidden="true">
+                    <svg viewBox="0 0 40 40" className={isDenseBoard ? 'w-[76%] h-[76%]' : 'w-[68%] h-[68%]'} aria-hidden="true">
                       <line
                         x1="9"
                         y1="9"
                         x2="31"
                         y2="31"
                         stroke="var(--p0)"
-                        strokeWidth="3.6"
+                        strokeWidth={isDenseBoard ? '4.4' : '3.6'}
                         strokeLinecap="round"
                         className="animate-ink-draw"
                       />
@@ -239,7 +241,7 @@ export const CaroBoard: React.FC<{
                         x2="9"
                         y2="31"
                         stroke="var(--p0)"
-                        strokeWidth="3.6"
+                        strokeWidth={isDenseBoard ? '4.4' : '3.6'}
                         strokeLinecap="round"
                         className="animate-ink-draw"
                       />
@@ -247,14 +249,14 @@ export const CaroBoard: React.FC<{
                   )}
 
                   {cell === 2 && (
-                    <svg viewBox="0 0 40 40" className="w-[68%] h-[68%]" aria-hidden="true">
+                    <svg viewBox="0 0 40 40" className={isDenseBoard ? 'w-[76%] h-[76%]' : 'w-[68%] h-[68%]'} aria-hidden="true">
                       <circle
                         cx="20"
                         cy="20"
                         r="11.5"
                         fill="none"
                         stroke="var(--p1)"
-                        strokeWidth="3.5"
+                        strokeWidth={isDenseBoard ? '4.2' : '3.5'}
                         className="animate-ink-draw"
                       />
                     </svg>
@@ -269,7 +271,7 @@ export const CaroBoard: React.FC<{
             <svg
               viewBox="0 0 100 100"
               preserveAspectRatio="none"
-              className="absolute inset-0 w-full h-full pointer-events-none"
+              className="absolute inset-0 w-full h-full pointer-events-none z-10"
               aria-hidden="true"
             >
               <line
@@ -277,8 +279,19 @@ export const CaroBoard: React.FC<{
                 y1={strikeCoords.y1}
                 x2={strikeCoords.x2}
                 y2={strikeCoords.y2}
+                stroke="var(--surface)"
+                strokeWidth={isDenseBoard ? '2.4' : '3.8'}
+                strokeLinecap="round"
+                opacity="0.85"
+                className="animate-ink-strike"
+              />
+              <line
+                x1={strikeCoords.x1}
+                y1={strikeCoords.y1}
+                x2={strikeCoords.x2}
+                y2={strikeCoords.y2}
                 stroke={state.winnerSlot === 0 ? 'var(--p0)' : 'var(--p1)'}
-                strokeWidth="2.4"
+                strokeWidth={isDenseBoard ? '1.4' : '2.4'}
                 strokeLinecap="round"
                 className="animate-ink-strike"
               />

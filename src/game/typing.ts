@@ -196,13 +196,23 @@ export function createTypingRaceState(
   };
 }
 
+export function computeCorrectPrefix(typed: string, target: string): number {
+  let prefix = 0;
+  const limit = Math.min(typed.length, target.length);
+  while (prefix < limit && typed[prefix] === target[prefix]) {
+    prefix++;
+  }
+  return prefix;
+}
+
 export function applyTypingProgress(
   state: TypingRaceState,
   playerId: string,
   progressIndex: number,
   totalKeystrokes: number,
   errorCount: number,
-  now = Date.now()
+  now = Date.now(),
+  typedText?: string
 ): TypingRaceState {
   const player = state.players[playerId];
   if (!player || player.finished) return state;
@@ -210,15 +220,21 @@ export function applyTypingProgress(
 
   const startedAt = state.startedAt ?? state.countdownEnd;
   const elapsedMs = Math.max(250, now - startedAt);
-  // Anti-cheat velocity cap (~280 WPM ceiling + burst margin)
-  const maxAllowedByTime = Math.floor((elapsedMs / 1000) * 24) + 10;
-  const maxAllowedStep = Math.max(player.progressIndex + 6, maxAllowedByTime);
-  const safeProgressInput = Number.isFinite(progressIndex) ? Math.floor(progressIndex) : player.progressIndex;
+  // Anti-cheat: if typedText is provided, verify prefix server-side against canonical passage
+  const verifiedProgress =
+    typeof typedText === 'string'
+      ? computeCorrectPrefix(typedText, state.text)
+      : Number.isFinite(progressIndex)
+        ? Math.floor(progressIndex)
+        : player.progressIndex;
+  // Anti-cheat cumulative velocity cap (~288 WPM ceiling + small initial burst margin)
+  const maxAllowedByTime = Math.floor((elapsedMs / 1000) * 24) + 6;
   const clampedProgress = Math.max(
     player.progressIndex,
-    Math.min(state.text.length, maxAllowedStep, safeProgressInput)
+    Math.min(state.text.length, maxAllowedByTime, verifiedProgress)
   );
   const safeKeystrokes = Math.max(
+    player.totalKeystrokes,
     clampedProgress,
     Number.isFinite(totalKeystrokes) ? Math.floor(totalKeystrokes) : clampedProgress
   );

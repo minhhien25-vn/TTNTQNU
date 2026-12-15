@@ -30,7 +30,7 @@ export function createCaroState(
   now = Date.now(),
   startingSlot: 0 | 1 = 0
 ): CaroState {
-  const clampedSize = Math.max(3, Math.min(10, size));
+  const clampedSize = Math.max(3, Math.min(20, size));
   const clampedWin = Math.max(3, Math.min(clampedSize, winLength));
   return {
     size: clampedSize,
@@ -164,7 +164,7 @@ function getCandidateMoves(board: CaroMark[], size: number): number[] {
   }
 
   const set = new Set<number>();
-  const radius = size >= 8 ? 2 : 2;
+  const radius = 2;
   for (const idx of occupied) {
     const r0 = Math.floor(idx / size);
     const c0 = idx % size;
@@ -182,6 +182,124 @@ function getCandidateMoves(board: CaroMark[], size: number): number[] {
   return Array.from(set);
 }
 
+function scoreContiguousRun(
+  len: number,
+  openEnds: number,
+  winLength: number,
+  blockTwoEnds: boolean
+): number {
+  if (len >= winLength) {
+    return blockTwoEnds && winLength >= 5 && openEnds === 0 ? 0 : 1_000_000;
+  }
+  if (openEnds === 0) return 0;
+  if (len === winLength - 1) return openEnds === 2 ? 50_000 : 8_000;
+  if (len === winLength - 2) return openEnds === 2 ? 2_500 : 350;
+  if (len === winLength - 3) return openEnds === 2 ? 180 : 30;
+  return openEnds === 2 ? 12 : 3;
+}
+
+function scoreGappedRun(
+  combinedLen: number,
+  outerOpenEnds: number,
+  winLength: number
+): number {
+  if (winLength < 4) return 0;
+  // A single empty gap inside a line of length >= winLength - 1 (e.g., XX_XX or X_XXX)
+  // creates an immediate 1-move winning threat at the gap cell.
+  if (combinedLen >= winLength - 1) {
+    return outerOpenEnds === 2 ? 12_000 : 7_200;
+  }
+  // Broken open-3 (e.g., _X_XX_) is nearly as dangerous as a contiguous open-3.
+  if (combinedLen === winLength - 2 && outerOpenEnds === 2) {
+    return 1_900;
+  }
+  return 0;
+}
+
+function evaluatePointForMark(
+  board: CaroMark[],
+  size: number,
+  winLength: number,
+  blockTwoEnds: boolean,
+  idx: number,
+  mark: CaroMark
+): number {
+  const r0 = Math.floor(idx / size);
+  const c0 = idx % size;
+  let score = 0;
+
+  for (const [dr, dc] of DIRECTIONS) {
+    let fwd = 0;
+    let fr = r0 + dr;
+    let fc = c0 + dc;
+    while (fr >= 0 && fr < size && fc >= 0 && fc < size && board[fr * size + fc] === mark) {
+      fwd++;
+      fr += dr;
+      fc += dc;
+    }
+    const fwdOpen = fr >= 0 && fr < size && fc >= 0 && fc < size && board[fr * size + fc] === 0;
+
+    let fwdAfterGap = 0;
+    let fwdAfterGapOpen = false;
+    if (fwdOpen) {
+      let gr = fr + dr;
+      let gc = fc + dc;
+      while (gr >= 0 && gr < size && gc >= 0 && gc < size && board[gr * size + gc] === mark) {
+        fwdAfterGap++;
+        gr += dr;
+        gc += dc;
+      }
+      fwdAfterGapOpen =
+        gr >= 0 && gr < size && gc >= 0 && gc < size && board[gr * size + gc] === 0;
+    }
+
+    let bwd = 0;
+    let br = r0 - dr;
+    let bc = c0 - dc;
+    while (br >= 0 && br < size && bc >= 0 && bc < size && board[br * size + bc] === mark) {
+      bwd++;
+      br -= dr;
+      bc -= dc;
+    }
+    const bwdOpen = br >= 0 && br < size && bc >= 0 && bc < size && board[br * size + bc] === 0;
+
+    let bwdAfterGap = 0;
+    let bwdAfterGapOpen = false;
+    if (bwdOpen) {
+      let gr = br - dr;
+      let gc = bc - dc;
+      while (gr >= 0 && gr < size && gc >= 0 && gc < size && board[gr * size + gc] === mark) {
+        bwdAfterGap++;
+        gr -= dr;
+        gc -= dc;
+      }
+      bwdAfterGapOpen =
+        gr >= 0 && gr < size && gc >= 0 && gc < size && board[gr * size + gc] === 0;
+    }
+
+    const total = 1 + fwd + bwd;
+    const openEnds = (fwdOpen ? 1 : 0) + (bwdOpen ? 1 : 0);
+    score += scoreContiguousRun(total, openEnds, winLength, blockTwoEnds);
+
+    if (fwdAfterGap > 0) {
+      score += scoreGappedRun(
+        total + fwdAfterGap,
+        (bwdOpen ? 1 : 0) + (fwdAfterGapOpen ? 1 : 0),
+        winLength
+      );
+    }
+    if (bwdAfterGap > 0) {
+      score += scoreGappedRun(
+        total + bwdAfterGap,
+        (fwdOpen ? 1 : 0) + (bwdAfterGapOpen ? 1 : 0),
+        winLength
+      );
+    }
+  }
+
+  return score;
+}
+
 function evaluatePatternScore(
   board: CaroMark[],
   size: number,
@@ -190,11 +308,30 @@ function evaluatePatternScore(
   aiMark: CaroMark
 ): number {
   const oppMark: CaroMark = aiMark === 1 ? 2 : 1;
+
+  // Restrict full-board scan to occupied bounding box (major speedup on 20x20 boards)
+  let minR = size;
+  let maxR = -1;
+  let minC = size;
+  let maxC = -1;
+  for (let r = 0; r < size; r++) {
+    const rowOff = r * size;
+    for (let c = 0; c < size; c++) {
+      if (board[rowOff + c] !== 0) {
+        if (r < minR) minR = r;
+        if (r > maxR) maxR = r;
+        if (c < minC) minC = c;
+        if (c > maxC) maxC = c;
+      }
+    }
+  }
+  if (maxR < 0) return 0;
+
   let score = 0;
 
-  // Evaluate all lines in 4 directions
-  for (let r = 0; r < size; r++) {
-    for (let c = 0; c < size; c++) {
+  // Evaluate contiguous & 1-gap lines in 4 directions within the active bounding box
+  for (let r = minR; r <= maxR; r++) {
+    for (let c = minC; c <= maxC; c++) {
       const cell = board[r * size + c];
       if (cell === 0) continue;
       for (const [dr, dc] of DIRECTIONS) {
@@ -217,20 +354,29 @@ function evaluatePatternScore(
         const endOpen = nr >= 0 && nr < size && nc >= 0 && nc < size && board[nr * size + nc] === 0;
         const openEnds = (startOpen ? 1 : 0) + (endOpen ? 1 : 0);
 
-        let val = 0;
-        if (len >= winLength) {
-          if (!(blockTwoEnds && winLength >= 5 && openEnds === 0)) {
-            val = 1000000;
+        let val = scoreContiguousRun(len, openEnds, winLength, blockTwoEnds);
+
+        // Check 1-gap pattern forward (e.g., XX_XX or _X_XX_) without double counting
+        if (endOpen && winLength >= 4) {
+          let gr = nr + dr;
+          let gc = nc + dc;
+          let lenAfter = 0;
+          while (gr >= 0 && gr < size && gc >= 0 && gc < size && board[gr * size + gc] === cell) {
+            lenAfter++;
+            gr += dr;
+            gc += dc;
           }
-        } else if (openEnds > 0) {
-          if (len === winLength - 1) {
-            val = openEnds === 2 ? 50000 : 8000;
-          } else if (len === winLength - 2) {
-            val = openEnds === 2 ? 2500 : 350;
-          } else if (len === winLength - 3) {
-            val = openEnds === 2 ? 180 : 30;
-          } else {
-            val = openEnds === 2 ? 12 : 3;
+          if (lenAfter > 0) {
+            const afterEndOpen =
+              gr >= 0 && gr < size && gc >= 0 && gc < size && board[gr * size + gc] === 0;
+            const gappedVal = scoreGappedRun(
+              len + lenAfter,
+              (startOpen ? 1 : 0) + (afterEndOpen ? 1 : 0),
+              winLength
+            );
+            if (gappedVal > val) {
+              val = gappedVal;
+            }
           }
         }
 
@@ -325,32 +471,36 @@ export function pickCaroAIMove(
   );
   if (immediateBlock !== null) return immediateBlock;
 
-  // Score candidates to order moves for pruning
+  // Fast O(C * W) local move scoring at root (replaces O(C * N^2) full-board scans)
+  const half = (state.size - 1) / 2;
   const scored = candidates.map((idx) => {
-    board[idx] = aiMark;
-    const offScore = evaluatePatternScore(
+    const offScore = evaluatePointForMark(
       board,
       state.size,
       state.winLength,
       state.blockTwoEnds,
+      idx,
       aiMark
     );
-    board[idx] = oppMark;
-    const defScore = -evaluatePatternScore(
+    const defScore = evaluatePointForMark(
       board,
       state.size,
       state.winLength,
       state.blockTwoEnds,
-      aiMark
+      idx,
+      oppMark
     );
-    board[idx] = 0;
     const r = Math.floor(idx / state.size);
     const c = idx % state.size;
-    const centerBias =
-      -(Math.abs(r - (state.size - 1) / 2) + Math.abs(c - (state.size - 1) / 2)) * 2;
-    return { idx, heuristic: offScore + defScore * 0.85 + centerBias };
+    const centerBias = -(Math.abs(r - half) + Math.abs(c - half)) * 2;
+    return { idx, heuristic: offScore + defScore * 0.96 + centerBias };
   });
   scored.sort((a, b) => b.heuristic - a.heuristic);
+
+  const searchBudget = {
+    deadlineMs: Date.now() + (difficulty === 'hard' ? 140 : 60),
+    nodes: 0,
+  };
 
   if (difficulty === 'medium') {
     // Depth-limited minimax (depth 2 on larger boards, depth 4 on 3x3)
@@ -372,18 +522,20 @@ export function pickCaroAIMove(
         false,
         aiMark,
         move,
-        8
+        8,
+        searchBudget
       );
       board[move] = 0;
       if (val > bestVal) {
         bestVal = val;
         bestMove = move;
       }
+      if (Date.now() >= searchBudget.deadlineMs) break;
     }
     return bestMove;
   }
 
-  // Hard: deeper Alpha-Beta Pruning
+  // Hard: deeper Alpha-Beta Pruning with bounded time budget
   const maxDepth = state.size === 3 ? 9 : state.size === 4 ? 5 : 3;
   const topMoves = scored.slice(0, state.size <= 4 ? 16 : 12).map((s) => s.idx);
   let bestMove = topMoves[0];
@@ -402,13 +554,15 @@ export function pickCaroAIMove(
       false,
       aiMark,
       move,
-      10
+      10,
+      searchBudget
     );
     board[move] = 0;
     if (val > bestVal) {
       bestVal = val;
       bestMove = move;
     }
+    if (Date.now() >= searchBudget.deadlineMs) break;
   }
   return bestMove;
 }
@@ -424,7 +578,8 @@ function alphaBetaCaro(
   maximizing: boolean,
   aiMark: CaroMark,
   lastMove: number,
-  branchLimit: number
+  branchLimit: number,
+  budget: { deadlineMs: number; nodes: number }
 ): number {
   const oppMark: CaroMark = aiMark === 1 ? 2 : 1;
   const win = checkCaroWinAt(board, size, winLength, blockTwoEnds, lastMove);
@@ -435,22 +590,25 @@ function alphaBetaCaro(
 
   const candidates = getCandidateMoves(board, size);
   if (candidates.length === 0) return 0;
-  if (depth === 0) {
+
+  budget.nodes++;
+  if (depth === 0 || (budget.nodes % 64 === 0 && Date.now() >= budget.deadlineMs)) {
     return evaluatePatternScore(board, size, winLength, blockTwoEnds, aiMark);
   }
 
   const activeMark = maximizing ? aiMark : oppMark;
-  // Fast move ordering when branching is wide
+  const otherMark = maximizing ? oppMark : aiMark;
+  // Local threat-aware move ordering when branching is wide
   let moves = candidates;
   if (moves.length > branchLimit) {
+    const half = (size - 1) / 2;
     const ranked = moves.map((idx) => {
-      board[idx] = activeMark;
-      const quickWin = checkCaroWinAt(board, size, winLength, blockTwoEnds, idx) ? 100000 : 0;
+      const atk = evaluatePointForMark(board, size, winLength, blockTwoEnds, idx, activeMark);
+      const def = evaluatePointForMark(board, size, winLength, blockTwoEnds, idx, otherMark);
       const r = Math.floor(idx / size);
       const c = idx % size;
-      const center = -(Math.abs(r - (size - 1) / 2) + Math.abs(c - (size - 1) / 2));
-      board[idx] = 0;
-      return { idx, s: quickWin + center };
+      const center = -(Math.abs(r - half) + Math.abs(c - half));
+      return { idx, s: atk + def * 0.9 + center };
     });
     ranked.sort((a, b) => b.s - a.s);
     moves = ranked.slice(0, branchLimit).map((x) => x.idx);
@@ -471,7 +629,8 @@ function alphaBetaCaro(
         false,
         aiMark,
         move,
-        branchLimit
+        branchLimit,
+        budget
       );
       board[move] = 0;
       if (score > best) best = score;
@@ -494,7 +653,8 @@ function alphaBetaCaro(
         true,
         aiMark,
         move,
-        branchLimit
+        branchLimit,
+        budget
       );
       board[move] = 0;
       if (score < best) best = score;

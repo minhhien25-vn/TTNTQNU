@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   GAME_CATALOG,
   type GameCatalogItem,
@@ -22,21 +22,20 @@ import { soundEngine } from './utils/sound';
 import { useSocketClient } from './hooks/useSocketClient';
 import { useSoloEngine, type SoloLaunchOptions } from './hooks/useSoloEngine';
 import { BrandLogoMark, GeometricAvatar } from './components/SvgIcons';
+import { AuthScreen } from './components/AuthScreen';
+import { HomeArenaView } from './components/HomeArenaView';
+import { RoomLobbyView } from './components/RoomLobbyView';
 import {
-  AuthScreen,
-  Button,
-  Modal,
-  ProfileModal,
-  ReactionToastLayer,
-  SettingsModal,
-} from './components/UIPrimitives';
-import {
-  HomeArenaView,
+  InviteToastLayer,
   MatchmakingModal,
   MatchResultModal,
   ModeSelectorModal,
-  RoomLobbyView,
-} from './components/LobbyViews';
+  ProfileModal,
+  SettingsModal,
+  UsersDirectoryModal,
+} from './components/Modals';
+import type { RoomInviteEvent } from './game/protocol';
+import { Button, Modal, ReactionToastLayer } from './components/UIPrimitives';
 import { CaroBoard } from './components/games/CaroBoard';
 import { Connect4Board } from './components/games/Connect4Board';
 import { TypingRaceView } from './components/games/TypingRaceView';
@@ -54,8 +53,10 @@ export default function App() {
 
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [usersModalOpen, setUsersModalOpen] = useState(false);
   const [selectedGame, setSelectedGame] = useState<GameCatalogItem | null>(null);
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
+  const lastQuickMatchConfigRef = useRef<Partial<RoomConfig> | undefined>(undefined);
   const [pendingInviteCode, setPendingInviteCode] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
     const params = new URLSearchParams(window.location.search);
@@ -104,6 +105,7 @@ export default function App() {
 
   const activeRoom = solo.soloRoom ?? socket.room;
   const isSolo = Boolean(solo.soloRoom);
+  const clockOffsetMs = isSolo ? 0 : socket.clockOffsetMs;
   const activeReactions = isSolo ? solo.soloReactions : socket.reactions;
 
   // Apply theme token to <html>
@@ -132,14 +134,15 @@ export default function App() {
     }
   }, [profile, activeRoom]);
 
-  // Auto-join invited room link (?room=XXX-XXX) once profile & WebSocket are ready
+  // Auto-join invited room link (?room=1234) once profile & WebSocket are ready
+  const { joinRoom: socketJoinRoom } = socket;
   useEffect(() => {
     if (pendingInviteCode && profile && socket.connected && !activeRoom) {
-      socket.joinRoom(pendingInviteCode);
+      socketJoinRoom(pendingInviteCode);
       setPendingInviteCode(null);
       window.history.replaceState({}, '', window.location.pathname);
     }
-  }, [pendingInviteCode, profile, socket.connected, activeRoom, socket]);
+  }, [pendingInviteCode, profile, socket.connected, activeRoom, socketJoinRoom]);
 
   const handleAuthenticated = (token: string, user: UserProfile) => {
     saveAuthToken(token);
@@ -199,6 +202,7 @@ export default function App() {
   const handleQuickMatch = (gameId: GameId, overrides?: Partial<RoomConfig>) => {
     setSelectedGame(null);
     solo.leaveSolo();
+    lastQuickMatchConfigRef.current = overrides;
     socket.joinMatchmaking(gameId, overrides);
   };
 
@@ -210,8 +214,18 @@ export default function App() {
 
   const handleJoinRoom = (code: string) => {
     setSelectedGame(null);
+    setUsersModalOpen(false);
     solo.leaveSolo();
     socket.joinRoom(code);
+  };
+
+  const handleAcceptInvite = (invite: RoomInviteEvent) => {
+    socket.dismissInvite(invite.id);
+    setSelectedGame(null);
+    setUsersModalOpen(false);
+    solo.leaveSolo();
+    socket.cancelMatchmaking();
+    socket.joinRoom(invite.roomCode);
   };
 
   const handleStartSolo = (opts: SoloLaunchOptions) => {
@@ -223,7 +237,12 @@ export default function App() {
 
   const handleFallbackMatchmakingToAI = (gameId: GameId) => {
     socket.cancelMatchmaking();
-    solo.startSoloMatch({ gameId, difficulty: 'medium', botCount: 1 });
+    solo.startSoloMatch({
+      gameId,
+      difficulty: 'medium',
+      botCount: 1,
+      configOverrides: lastQuickMatchConfigRef.current,
+    });
   };
 
   const handleRequestLeave = () => {
@@ -421,6 +440,7 @@ export default function App() {
                 onlineStats={socket.onlineStats}
                 onSelectGame={setSelectedGame}
                 onJoinCode={handleJoinRoom}
+                onOpenUsersDirectory={() => setUsersModalOpen(true)}
               />
             )}
 
@@ -428,9 +448,11 @@ export default function App() {
               <RoomLobbyView
                 room={activeRoom}
                 me={profile}
+                usersDirectory={socket.usersDirectory}
                 onUpdateConfig={socket.updateConfig}
                 onAddBot={socket.addBot}
                 onKick={socket.kickPlayer}
+                onInvitePlayer={socket.invitePlayer}
                 onToggleReady={socket.toggleReady}
                 onStart={socket.startGame}
                 onLeave={executeLeave}
@@ -443,6 +465,7 @@ export default function App() {
                   <CaroBoard
                     room={activeRoom}
                     me={profile}
+                    clockOffsetMs={clockOffsetMs}
                     onAction={isSolo ? solo.sendSoloAction : socket.sendGameAction}
                   />
                 )}
@@ -450,6 +473,7 @@ export default function App() {
                   <Connect4Board
                     room={activeRoom}
                     me={profile}
+                    clockOffsetMs={clockOffsetMs}
                     onAction={isSolo ? solo.sendSoloAction : socket.sendGameAction}
                   />
                 )}
@@ -457,6 +481,7 @@ export default function App() {
                   <TypingRaceView
                     room={activeRoom}
                     me={profile}
+                    clockOffsetMs={clockOffsetMs}
                     onAction={isSolo ? solo.sendSoloAction : socket.sendGameAction}
                   />
                 )}
@@ -464,6 +489,7 @@ export default function App() {
                   <MinesweeperView
                     room={activeRoom}
                     me={profile}
+                    clockOffsetMs={clockOffsetMs}
                     onAction={isSolo ? solo.sendSoloAction : socket.sendGameAction}
                   />
                 )}
@@ -471,6 +497,7 @@ export default function App() {
                   <SnakeBattleView
                     room={activeRoom}
                     me={profile}
+                    clockOffsetMs={clockOffsetMs}
                     onAction={isSolo ? solo.sendSoloAction : socket.sendGameAction}
                   />
                 )}
@@ -478,6 +505,7 @@ export default function App() {
                   <QuizBattleView
                     room={activeRoom}
                     me={profile}
+                    clockOffsetMs={clockOffsetMs}
                     onAction={isSolo ? solo.sendSoloAction : socket.sendGameAction}
                   />
                 )}
@@ -500,7 +528,25 @@ export default function App() {
       {/* Reactions floating notifications */}
       <ReactionToastLayer reactions={activeReactions} />
 
+      {/* Incoming room invites */}
+      {profile && (
+        <InviteToastLayer
+          invites={socket.incomingInvites}
+          onAccept={handleAcceptInvite}
+          onDismiss={socket.dismissInvite}
+        />
+      )}
+
       {/* Modals */}
+      {profile && (
+        <UsersDirectoryModal
+          open={usersModalOpen}
+          onClose={() => setUsersModalOpen(false)}
+          users={socket.usersDirectory}
+          meId={profile.id}
+        />
+      )}
+
       <ProfileModal
         open={Boolean(profile) && profileModalOpen}
         initialProfile={profile}

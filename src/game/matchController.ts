@@ -134,13 +134,19 @@ export function getQuizWinReason(winnerId: string | null): string {
   return winnerId ? 'Điểm tốc độ cao nhất sau loạt câu hỏi' : 'Hòa điểm sau loạt câu hỏi';
 }
 
+export interface MatchDeckHistory {
+  seenTypingTexts?: ReadonlySet<string>;
+  seenQuizKeys?: ReadonlySet<string>;
+}
+
 export function createInitialGameState(
   gameId: GameId,
   config: RoomConfig,
   seed: string,
   players: RoomPlayer[],
   roundNumber: number,
-  now = Date.now()
+  now = Date.now(),
+  history?: MatchDeckHistory
 ): AnyGameState {
   const playerSpecs = players.map((p) => ({ id: p.id, slotIndex: p.slotIndex }));
   const startingSlot: 0 | 1 = roundNumber % 2 === 1 ? 0 : 1;
@@ -158,11 +164,18 @@ export function createInitialGameState(
     case 'connect4':
       return createConnect4State(config.c4Cols, config.c4Rows, config.turnTimeSec, now, startingSlot);
     case 'typing':
-      return createTypingRaceState('en', seed, playerSpecs, now);
+      return createTypingRaceState('en', seed, playerSpecs, now, undefined, history?.seenTypingTexts);
     case 'minesweeper':
       return createMinesweeperState(config.msSize, config.msPenalty, seed, playerSpecs, now);
     case 'quiz':
-      return createQuizBattleState(config.quizCategory, config.quizTimePerQ, seed, playerSpecs, now);
+      return createQuizBattleState(
+        config.quizCategory,
+        config.quizTimePerQ,
+        seed,
+        playerSpecs,
+        now,
+        history?.seenQuizKeys
+      );
     case 'snake':
       return createSnakeBattleState(config.snakeMode, config.snakeTargetScore, seed, playerSpecs, now);
   }

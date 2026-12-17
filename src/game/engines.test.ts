@@ -411,15 +411,24 @@ test('Typing Race: server-side typedText verification blocks fake progressIndex 
   burstState = applyTypingProgress(burstState, 'p1', 18, 5, 0, 4600, burstState.text.slice(0, 18));
   assert.ok(burstState.players['p1'].totalKeystrokes >= prevKeys);
 
-  // 5-stage quote race: rejects skipping ahead, advances 0->1->...->5 cleanly and wins on stage 5
-  let multi = createTypingRaceState('en', 'five-stage-seed', [{ id: 'p1', slotIndex: 0 }], 1000);
-  assert.equal(multi.passages.length, 5);
-  assert.equal(multi.totalStages, 5);
-  assert.equal(new Set(multi.passages.map((p) => p.text)).size, 5, 'All 5 quotes in a match must be unique');
+  // 3-stage quote race: rejects skipping ahead, advances 0->1->2->3 cleanly and wins on stage 3
+  let multi = createTypingRaceState('en', 'three-stage-seed', [{ id: 'p1', slotIndex: 0 }], 1000);
+  assert.equal(multi.passages.length, 3);
+  assert.equal(multi.totalStages, 3);
+  assert.equal(new Set(multi.passages.map((p) => p.text)).size, 3, 'All 3 quotes in a match must be unique');
   assert.equal(
     multi.passages.every((p) => p.kind === 'quote' && Boolean(p.author)),
     true,
     'All typing passages must be attributed quotes'
+  );
+
+  // Shuffle-bag anti-repeat: passing seen texts excludes them from the next match
+  const seenSet = new Set(multi.passages.map((p) => p.text));
+  const nextMulti = createTypingRaceState('en', 'three-stage-seed', [{ id: 'p1', slotIndex: 0 }], 2000, undefined, seenSet);
+  assert.equal(
+    nextMulti.passages.some((p) => seenSet.has(p.text)),
+    false,
+    'Excluded recent quotes must not repeat on the next match'
   );
 
   // Trying to submit stage 2 while at stage 0 must be rejected
@@ -427,9 +436,9 @@ test('Typing Race: server-side typedText verification blocks fake progressIndex 
   assert.equal(skipAttempt.players['p1'].stageIndex, 0);
   assert.equal(skipAttempt.players['p1'].progressIndex, 0);
 
-  // Complete all 5 stages sequentially
+  // Complete all 3 stages sequentially
   let totalTypedChars = 0;
-  for (let s = 0; s < 5; s++) {
+  for (let s = 0; s < 3; s++) {
     const q = multi.passages[s].text;
     totalTypedChars += q.length;
     multi = applyTypingProgress(multi, 'p1', totalTypedChars, totalTypedChars, 0, 10000 + (s + 1) * 8000, q, s);

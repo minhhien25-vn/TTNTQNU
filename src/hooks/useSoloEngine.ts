@@ -15,6 +15,8 @@ import type { AnyGameState } from '../game/protocol';
 import {
   advanceQuizQuestion,
   getQuizBotPlan,
+  getQuizQuestionKey,
+  QUIZ_FIXED_POOL_SIZE,
   resolveQuizRound,
   type QuizBattleState,
 } from '../game/quiz';
@@ -34,9 +36,11 @@ import {
   type RoomSnapshot,
   type UserProfile,
 } from '../game/types';
-import { stepTypingBot, type TypingRaceState } from '../game/typing';
+import { EN_PASSAGES, stepTypingBot, type TypingRaceState } from '../game/typing';
 
 const SOLO_BOT_NAMES = ['AI Mực', 'AI Giấy', 'AI Thước', 'AI Compa', 'AI Chì', 'AI Kẻ Ô'];
+const soloSeenTypingTexts = new Set<string>();
+const soloSeenQuizKeys = new Set<string>();
 
 export interface SoloLaunchOptions {
   gameId: GameId;
@@ -82,8 +86,29 @@ export function useSoloEngine(profile: UserProfile | null) {
         seed,
         baseRoom.players,
         roundNumber,
-        now
+        now,
+        {
+          seenTypingTexts: soloSeenTypingTexts,
+          seenQuizKeys: soloSeenQuizKeys,
+        }
       );
+
+      if (baseRoom.gameId === 'typing') {
+        const ts = gameState as TypingRaceState;
+        if (soloSeenTypingTexts.size + ts.passages.length > EN_PASSAGES.length) {
+          soloSeenTypingTexts.clear();
+        }
+        for (const p of ts.passages) soloSeenTypingTexts.add(p.text);
+      } else if (baseRoom.gameId === 'quiz') {
+        const qs = gameState as QuizBattleState;
+        const fixedKeys = qs.questions
+          .filter((q) => q.category !== 'math')
+          .map((q) => getQuizQuestionKey(q));
+        if (soloSeenQuizKeys.size + fixedKeys.length > QUIZ_FIXED_POOL_SIZE) {
+          soloSeenQuizKeys.clear();
+        }
+        for (const key of fixedKeys) soloSeenQuizKeys.add(key);
+      }
 
       quizScheduledRef.current = -1;
       lastTickAtRef.current = now;

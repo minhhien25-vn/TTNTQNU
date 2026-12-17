@@ -388,6 +388,14 @@ export const TypingRaceView: React.FC<{
         </div>
 
         <div className="mt-3 flex flex-col gap-1.5 select-none">
+          {currentPassage.original && (
+            <div
+              className="pl-4 text-sm sm:text-base tracking-wide leading-relaxed"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              {currentPassage.original}
+            </div>
+          )}
           {currentPassage.vi && (
             <div
               className="pl-4 text-xs sm:text-sm italic leading-relaxed"

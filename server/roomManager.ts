@@ -23,6 +23,8 @@ import type {
 import {
   advanceQuizQuestion,
   getQuizBotPlan,
+  getQuizQuestionKey,
+  QUIZ_FIXED_POOL_SIZE,
   resolveQuizRound,
   type QuizBattleState,
 } from '../src/game/quiz.ts';
@@ -45,7 +47,7 @@ import {
   type RoomPlayer,
   type RoomSnapshot,
 } from '../src/game/types.ts';
-import { stepTypingBot, type TypingRaceState } from '../src/game/typing.ts';
+import { EN_PASSAGES, stepTypingBot, type TypingRaceState } from '../src/game/typing.ts';
 import type { AuthStore, StoredUser } from './authStore.ts';
 import { SlidingWindowRateLimiter } from './rateLimit.ts';
 
@@ -91,6 +93,8 @@ interface ServerRoom {
   nextRoundTimer: ReturnType<typeof setTimeout> | null;
   quizBotQuestionIdx: number;
   lastTickAt: number;
+  seenTypingTexts: Set<string>;
+  seenQuizKeys: Set<string>;
 }
 
 interface MatchmakingTicket {
@@ -467,6 +471,8 @@ export class RoomManager {
       nextRoundTimer: null,
       quizBotQuestionIdx: -1,
       lastTickAt: Date.now(),
+      seenTypingTexts: new Set(),
+      seenQuizKeys: new Set(),
     };
 
     this.rooms.set(code, room);
@@ -556,8 +562,28 @@ export class RoomManager {
       seed,
       room.players,
       room.roundNumber,
-      now
+      now,
+      {
+        seenTypingTexts: room.seenTypingTexts,
+        seenQuizKeys: room.seenQuizKeys,
+      }
     );
+    if (room.gameId === 'typing') {
+      const ts = room.gameState as TypingRaceState;
+      if (room.seenTypingTexts.size + ts.passages.length > EN_PASSAGES.length) {
+        room.seenTypingTexts.clear();
+      }
+      for (const p of ts.passages) room.seenTypingTexts.add(p.text);
+    } else if (room.gameId === 'quiz') {
+      const qs = room.gameState as QuizBattleState;
+      const fixedKeys = qs.questions
+        .filter((q) => q.category !== 'math')
+        .map((q) => getQuizQuestionKey(q));
+      if (room.seenQuizKeys.size + fixedKeys.length > QUIZ_FIXED_POOL_SIZE) {
+        room.seenQuizKeys.clear();
+      }
+      for (const key of fixedKeys) room.seenQuizKeys.add(key);
+    }
     room.lastTickAt = now;
     this.broadcastRoom(room);
     this.broadcastUsersDirectory();

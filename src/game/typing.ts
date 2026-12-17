@@ -3,13 +3,14 @@ import type { AIDifficulty } from './types.ts';
 
 export type TypingPassageKind = 'poem' | 'quote' | 'prose';
 
-export const TYPING_QUOTES_PER_MATCH = 5;
+export const TYPING_QUOTES_PER_MATCH = 3;
 
 export interface TypingPassage {
   kind: TypingPassageKind;
   lines?: string[];
   text: string;
   author?: string;
+  original?: string;
   vi?: string;
 }
 
@@ -99,19 +100,212 @@ export const EN_PASSAGES: TypingPassage[] = [
   },
   {
     kind: 'quote',
-    text: 'Do the best you can until you know better. Then when you know better, do better with courage and grace.',
-    author: 'Maya Angelou',
+    text: 'I came, I saw, I conquered.',
+    author: 'Julius Caesar',
+    vi: 'Tôi đến, tôi thấy, tôi chinh phục.',
   },
   {
     kind: 'quote',
-    text: 'Nothing in life is to be feared, it is only to be understood. Now is the time to understand more, so that we may fear less.',
-    author: 'Marie Curie',
-    vi: 'Trong cuộc sống không có gì đáng sợ, chỉ cần được thấu hiểu. Giờ là lúc hiểu nhiều hơn để bớt sợ hãi.',
+    text: 'I think, therefore I am.',
+    author: 'René Descartes',
+    vi: 'Tôi tư duy, nên tôi tồn tại.',
   },
   {
     kind: 'quote',
-    text: 'We suffer more often in imagination than in reality. Luck is what happens when preparation meets opportunity.',
-    author: 'Seneca',
+    text: 'Knowledge is power.',
+    author: 'Francis Bacon',
+    vi: 'Tri thức là sức mạnh.',
+  },
+  {
+    kind: 'quote',
+    text: 'The journey of a thousand miles begins with a single step.',
+    author: 'Lão Tử',
+    original: '千里之行，始于足下。',
+    vi: 'Hành trình vạn dặm bắt đầu từ một bước chân.',
+  },
+  {
+    kind: 'quote',
+    text: 'Do not impose on others what you yourself do not desire.',
+    author: 'Khổng Tử',
+    original: '己所不欲，勿施于人。',
+    vi: 'Điều gì bản thân không muốn thì chớ làm cho người khác.',
+  },
+  {
+    kind: 'quote',
+    text: 'All warfare is based on deception.',
+    author: 'Tôn Tử',
+    original: '兵者，诡道也。',
+    vi: 'Mọi cuộc chiến đều dựa trên sự lừa dối.',
+  },
+  {
+    kind: 'quote',
+    text: 'The pen is mightier than the sword.',
+    author: 'Edward Bulwer-Lytton',
+    vi: 'Ngòi bút mạnh hơn thanh gươm.',
+  },
+  {
+    kind: 'quote',
+    text: 'Well done is better than well said.',
+    author: 'Benjamin Franklin',
+    vi: 'Làm tốt hơn nói hay.',
+  },
+  {
+    kind: 'quote',
+    text: 'A house divided against itself cannot stand.',
+    author: 'Abraham Lincoln',
+    vi: 'Một ngôi nhà tự chia rẽ thì không thể đứng vững.',
+  },
+  {
+    kind: 'quote',
+    text: 'Give me liberty, or give me death!',
+    author: 'Patrick Henry',
+    vi: 'Cho tôi tự do, hoặc cho tôi cái chết.',
+  },
+  {
+    kind: 'quote',
+    text: 'I have a dream.',
+    author: 'Martin Luther King Jr.',
+    vi: 'Tôi có một giấc mơ.',
+  },
+  {
+    kind: 'quote',
+    text: 'Talk is cheap. Show me the code.',
+    author: 'Linus Torvalds',
+    vi: 'Nói thì dễ, đưa code ra đây.',
+  },
+  {
+    kind: 'quote',
+    text: 'Float like a butterfly, sting like a bee.',
+    author: 'Muhammad Ali',
+    vi: 'Bay lượn như bướm, chích đau như ong.',
+  },
+  {
+    kind: 'quote',
+    text: 'Somewhere, something incredible is waiting to be known.',
+    author: 'Carl Sagan',
+    vi: 'Ở đâu đó ngoài kia, điều kỳ diệu đang chờ được khám phá.',
+  },
+  {
+    kind: 'quote',
+    text: "You miss 100% of the shots you don't take.",
+    author: 'Wayne Gretzky',
+    vi: 'Bạn sẽ trượt 100% những cú sút mà bạn không thực hiện.',
+  },
+  {
+    kind: 'quote',
+    text: 'The only way to do great work is to love what you do.',
+    author: 'Steve Jobs',
+    vi: 'Cách duy nhất để làm nên điều vĩ đại là yêu thích những gì bạn làm.',
+  },
+  {
+    kind: 'quote',
+    text: 'I have nothing to offer but blood, toil, tears and sweat.',
+    author: 'Winston Churchill',
+    vi: 'Tôi chẳng có gì để dâng hiến ngoài máu, sự nhọc nhằn, nước mắt và mồ hôi.',
+  },
+  {
+    kind: 'quote',
+    text: 'It was the best of times, it was the worst of times.',
+    author: 'Charles Dickens',
+    vi: 'Đó là thời đại tốt đẹp nhất, cũng là thời đại tồi tệ nhất.',
+  },
+  {
+    kind: 'quote',
+    text: 'Darkness cannot drive out darkness; only light can do that.',
+    author: 'Martin Luther King Jr.',
+    vi: 'Bóng tối không thể xua tan bóng tối; chỉ có ánh sáng mới làm được điều đó.',
+  },
+  {
+    kind: 'quote',
+    text: 'The future belongs to those who believe in the beauty of their dreams.',
+    author: 'Eleanor Roosevelt',
+    vi: 'Tương lai thuộc về những ai tin vào vẻ đẹp của giấc mơ mình.',
+  },
+  {
+    kind: 'quote',
+    text: 'If you want to go fast, go alone. If you want to go far, go together.',
+    author: 'African Proverb',
+    vi: 'Muốn đi nhanh hãy đi một mình, muốn đi xa hãy đi cùng nhau.',
+  },
+  {
+    kind: 'quote',
+    text: 'Live as if you were to die tomorrow. Learn as if you were to live forever.',
+    author: 'Mahatma Gandhi',
+    vi: 'Hãy sống như thể ngày mai bạn sẽ chết. Hãy học như thể bạn sẽ sống mãi mãi.',
+  },
+  {
+    kind: 'quote',
+    text: 'Be the first to worry and the last to enjoy.',
+    author: 'Phạm Trọng Yêm',
+    original: '先天下之忧而忧，后天下之乐而乐。',
+    vi: 'Lo trước thiên hạ, vui sau thiên hạ.',
+  },
+  {
+    kind: 'quote',
+    text: 'There were no roads to begin with; when many people walk one way, a road is made.',
+    author: 'Lỗ Tấn',
+    original: '其实地上本没有路，走的人多了，也便成了路。',
+    vi: 'Trên mặt đất vốn làm gì có đường, người ta đi mãi thì thành đường.',
+  },
+  {
+    kind: 'quote',
+    text: 'Learning without thought is labor lost; thought without learning is perilous.',
+    author: 'Khổng Tử',
+    original: '学而不思则罔，思而不学则殆。',
+    vi: 'Học mà không nghĩ thì mờ mịt, nghĩ mà không học thì nguy.',
+  },
+  {
+    kind: 'quote',
+    text: 'When three walk together, one of them can be my teacher.',
+    author: 'Khổng Tử',
+    original: '三人行，必有我师焉。',
+    vi: 'Ba người cùng đi, ắt có người là thầy ta.',
+  },
+  {
+    kind: 'quote',
+    text: "It doesn't matter whether a cat is black or white, as long as it catches mice.",
+    author: 'Đặng Tiểu Bình',
+    original: '不管黑猫白猫，捉住老鼠就是好猫。',
+    vi: 'Mèo trắng hay mèo đen không quan trọng, miễn là bắt được chuột.',
+  },
+  {
+    kind: 'quote',
+    text: 'A single spark can start a prairie fire.',
+    author: 'Mao Trạch Đông',
+    original: '星星之火，可以燎原。',
+    vi: 'Một đốm lửa nhỏ có thể đốt cháy cả thảo nguyên.',
+  },
+  {
+    kind: 'quote',
+    text: 'The supreme art of war is to subdue the enemy without fighting.',
+    author: 'Tôn Tử',
+    original: '不战而屈人之兵，善之善者也。',
+    vi: 'Nghệ thuật tối thượng của chiến tranh là khuất phục kẻ thù mà không cần giao chiến.',
+  },
+  {
+    kind: 'quote',
+    text: 'Appear weak when you are strong, and strong when you are weak.',
+    author: 'Tôn Tử',
+    original: '能而示之不能，用而示之不用。',
+    vi: 'Hãy tỏ ra yếu đuối khi bạn mạnh mẽ, và tỏ ra mạnh mẽ khi bạn yếu đuối.',
+  },
+  {
+    kind: 'quote',
+    text: 'In the midst of chaos, there is also opportunity.',
+    author: 'Tôn Tử',
+    vi: 'Trong cơn hỗn loạn luôn ẩn chứa cơ hội.',
+  },
+  {
+    kind: 'quote',
+    text: 'The best time to plant a tree was 20 years ago. The second best time is now.',
+    author: 'Tục ngữ Trung Hoa',
+    vi: 'Thời điểm tốt nhất để trồng một cái cây là 20 năm trước. Thời điểm tốt thứ hai là ngay bây giờ.',
+  },
+  {
+    kind: 'quote',
+    text: 'Dig the well before you are thirsty.',
+    author: 'Tục ngữ Trung Hoa',
+    vi: 'Hãy đào giếng trước khi bạn cảm thấy khát.',
   },
 ];
 
@@ -149,12 +343,21 @@ export interface TypingRaceState {
 export function selectPassages(
   _lang: 'en',
   seed: string | number,
-  count = TYPING_QUOTES_PER_MATCH
+  count = TYPING_QUOTES_PER_MATCH,
+  excludeTexts?: ReadonlySet<string>
 ): TypingPassage[] {
   const rng = createRng(seed);
   const shuffled = shuffleSeeded(EN_PASSAGES, rng);
   const targetCount = Math.max(1, Math.min(count, shuffled.length));
-  return shuffled.slice(0, targetCount);
+  if (!excludeTexts || excludeTexts.size === 0) {
+    return shuffled.slice(0, targetCount);
+  }
+  const unseen = shuffled.filter((p) => !excludeTexts.has(p.text));
+  if (unseen.length >= targetCount) {
+    return unseen.slice(0, targetCount);
+  }
+  const seen = shuffled.filter((p) => excludeTexts.has(p.text));
+  return [...unseen, ...seen].slice(0, targetCount);
 }
 
 export function selectPassage(lang: 'en', seed: string | number): TypingPassage {
@@ -196,9 +399,10 @@ export function createTypingRaceState(
   seed: string | number,
   playerIds: Array<{ id: string; slotIndex: number }>,
   now = Date.now(),
-  quoteCount = TYPING_QUOTES_PER_MATCH
+  quoteCount = TYPING_QUOTES_PER_MATCH,
+  excludeTexts?: ReadonlySet<string>
 ): TypingRaceState {
-  const passages = selectPassages(lang, seed, quoteCount);
+  const passages = selectPassages(lang, seed, quoteCount, excludeTexts);
   const first = passages[0];
   const fullText = passages.map((p) => p.text).join('');
   const players: Record<string, TypingPlayerState> = {};

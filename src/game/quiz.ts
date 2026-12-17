@@ -52,6 +52,11 @@ const QUOTE_BANK: Array<{ prompt: string; options: [string, string, string, stri
   { prompt: '"Stay hungry, stay foolish"\nCâu nói đó gắn liền với ai?', options: ['Steve Jobs', 'Bill Gates', 'Elon Musk', 'Jeff Bezos'], correctIndex: 0 },
   { prompt: '"Knowledge is power"\n(Tri thức là sức mạnh)\nCâu nói đó là của ai?', options: ['Francis Bacon', 'Isaac Newton', 'John Locke', 'Voltaire'], correctIndex: 0 },
   { prompt: '"Ask not what your country can do for you; ask what you can do for your country"\n(Đừng hỏi Tổ quốc đã làm gì cho ta, mà hãy hỏi ta đã làm gì cho Tổ quốc hôm nay)\nCâu nói đó là của ai?', options: ['John F. Kennedy', 'Abraham Lincoln', 'Winston Churchill', 'Franklin D. Roosevelt'], correctIndex: 0 },
+  { prompt: '"Hãy cho tôi một điểm tựa, tôi sẽ nhấc bổng Trái Đất"\nCâu nói đó là của ai?', options: ['Archimedes', 'Aristotle', 'Euclid', 'Pythagoras'], correctIndex: 0 },
+  { prompt: '"Dù sao thì Trái Đất vẫn quay"\nCâu nói đó gắn liền với ai?', options: ['Galileo Galilei', 'Nicolaus Copernicus', 'Johannes Kepler', 'Isaac Newton'], correctIndex: 0 },
+  { prompt: '"Eureka!"\n(Tìm thấy rồi!)\nCâu cảm thán đó gắn liền với nhà bác học Hy Lạp cổ đại nào?', options: ['Archimedes', 'Socrates', 'Plato', 'Hippocrates'], correctIndex: 0 },
+  { prompt: '"Một đốm lửa nhỏ có thể đốt cháy cả thảo nguyên"\nCâu nói đó là của ai?', options: ['Mao Trạch Đông', 'Đặng Tiểu Bình', 'Chu Ân Lai', 'Tôn Trung Sơn'], correctIndex: 0 },
+  { prompt: '"Mèo trắng hay mèo đen không quan trọng, miễn là bắt được chuột"\nCâu nói đó là của ai?', options: ['Đặng Tiểu Bình', 'Mao Trạch Đông', 'Giang Trạch Dân', 'Chu Dung Cơ'], correctIndex: 0 },
 ];
 
 const KNOWLEDGE_BANK: Array<{ prompt: string; options: [string, string, string, string]; correctIndex: number }> = [
@@ -156,6 +161,39 @@ const KNOWLEDGE_BANK: Array<{ prompt: string; options: [string, string, string, 
   { prompt: 'Quần thể pháo đài lịch sử ở trung tâm Moskva và là nơi làm việc của Tổng thống Nga gọi là gì?', options: ['Điện Kremlin', 'Cung điện Mùa đông', 'Nhà thờ Thánh Basil', 'Quảng trường Đỏ'], correctIndex: 0 },
   { prompt: 'Nhà hóa học người Nga nào đã xây dựng Bảng tuần hoàn các nguyên tố hóa học năm 1869?', options: ['Dmitri Mendeleev', 'Mikhail Lomonosov', 'Ivan Pavlov', 'Andrei Sakharov'], correctIndex: 0 },
   { prompt: 'Bộ búp bê gỗ truyền thống nổi tiếng của Nga gồm nhiều con lồng vào nhau gọi là gì?', options: ['Matryoshka', 'Balalaika', 'Samovar', 'Ushanka'], correctIndex: 0 },
+  // Kiến thức mở rộng (Khoa học, Vũ trụ, Lịch sử, Văn học, Tâm lý, Địa lý)
+  { prompt: 'Việt Nam gia nhập ASEAN vào năm nào?', options: ['1995', '1991', '1997', '2000'], correctIndex: 0 },
+  { prompt: 'Nguyên tố phổ biến nhất trong vũ trụ là gì?', options: ['Hydro', 'Heli', 'Oxy', 'Carbon'], correctIndex: 0 },
+  { prompt: 'Hành tinh nào nóng nhất trong Hệ Mặt Trời?', options: ['Sao Kim', 'Sao Thủy', 'Sao Hỏa', 'Sao Mộc'], correctIndex: 0 },
+  { prompt: 'Cơ thể người trưởng thành thường có bao nhiêu xương?', options: ['206 xương', '196 xương', '216 xương', '230 xương'], correctIndex: 0 },
+  { prompt: 'Độ không tuyệt đối bằng bao nhiêu độ C?', options: ['-273,15°C', '-100°C', '-200°C', '-373,15°C'], correctIndex: 0 },
+  { prompt: 'Vệ tinh nhân tạo đầu tiên của nhân loại tên là gì?', options: ['Sputnik 1', 'Explorer 1', 'Vostok 1', 'Voyager 1'], correctIndex: 0 },
+  { prompt: 'Người đầu tiên bay vào vũ trụ là ai?', options: ['Yuri Gagarin', 'Neil Armstrong', 'Alexei Leonov', 'Alan Shepard'], correctIndex: 0 },
+  { prompt: 'Foundry (hãng gia công chip bán dẫn) lớn nhất thế giới là công ty nào?', options: ['TSMC', 'Intel', 'Samsung Foundry', 'GlobalFoundries'], correctIndex: 0 },
+  { prompt: 'Tác giả của tiểu thuyết "Số đỏ" là ai?', options: ['Vũ Trọng Phụng', 'Nam Cao', 'Ngô Tất Tố', 'Nguyễn Công Hoan'], correctIndex: 0 },
+  { prompt: 'Ai là người phát minh ra World Wide Web (WWW)?', options: ['Tim Berners-Lee', 'Alan Turing', 'Vint Cerf', 'Linus Torvalds'], correctIndex: 0 },
+  { prompt: 'Nữ hoàng đế duy nhất trong lịch sử Trung Quốc là ai?', options: ['Võ Tắc Thiên', 'Từ Hi Thái hậu', 'Lã Hậu', 'Dương Quý Phi'], correctIndex: 0 },
+  { prompt: 'Vị hoàng đế cuối cùng của Trung Quốc là ai?', options: ['Phổ Nghi', 'Quang Tự', 'Đồng Trị', 'Hàm Phong'], correctIndex: 0 },
+  { prompt: 'Nhà thơ đời Đường nào được mệnh danh là "Thi tiên"?', options: ['Lý Bạch', 'Đỗ Phủ', 'Bạch Cư Dị', 'Vương Duy'], correctIndex: 0 },
+  { prompt: 'Tác giả của tác phẩm "AQ chính truyện" là ai?', options: ['Lỗ Tấn', 'Lão Xá', 'Ba Kim', 'Mạc Ngôn'], correctIndex: 0 },
+  { prompt: 'Tuyên ngôn Độc lập Hoa Kỳ được thông qua vào ngày nào?', options: ['4/7/1776', '4/7/1775', '4/7/1789', '14/7/1789'], correctIndex: 0 },
+  { prompt: 'Ai là tác giả chính soạn thảo Tuyên ngôn Độc lập Hoa Kỳ?', options: ['Thomas Jefferson', 'George Washington', 'Benjamin Franklin', 'John Adams'], correctIndex: 0 },
+  { prompt: 'Ứng viên Tổng thống Hoa Kỳ cần tối thiểu bao nhiêu phiếu đại cử tri để thắng?', options: ['270 trên 538', '250 trên 500', '275 trên 538', '300 trên 538'], correctIndex: 0 },
+  { prompt: 'Tác giả của tiểu thuyết "Tội ác và trừng phạt" là ai?', options: ['Fyodor Dostoevsky', 'Leo Tolstoy', 'Anton Chekhov', 'Alexander Pushkin'], correctIndex: 0 },
+  { prompt: 'Ai là người soạn nhạc cho vở ballet "Hồ thiên nga"?', options: ['Pyotr Tchaikovsky', 'Sergei Rachmaninoff', 'Igor Stravinsky', 'Ludwig van Beethoven'], correctIndex: 0 },
+  { prompt: 'Người phụ nữ đầu tiên bay vào vũ trụ là ai?', options: ['Valentina Tereshkova', 'Sally Ride', 'Svetlana Savitskaya', 'Mae Jemison'], correctIndex: 0 },
+  { prompt: 'Kỳ quan nào là công trình duy nhất trong Bảy kỳ quan thế giới cổ đại còn tồn tại đến ngày nay?', options: ['Đại kim tự tháp Giza', 'Vườn treo Babylon', 'Tượng thần Mặt Trời ở Rhodes', 'Hải đăng Alexandria'], correctIndex: 0 },
+  { prompt: 'Quốc gia nào đã đăng cai và đồng thời vô địch kỳ World Cup bóng đá nam đầu tiên năm 1930?', options: ['Uruguay', 'Argentina', 'Brazil', 'Ý'], correctIndex: 0 },
+  { prompt: 'Trong tháp nhu cầu Maslow gồm 5 bậc kinh điển, bậc nhu cầu nằm ở đỉnh cao nhất là gì?', options: ['Nhu cầu tự thể hiện bản thân', 'Nhu cầu được tôn trọng', 'Nhu cầu xã hội', 'Nhu cầu an toàn'], correctIndex: 0 },
+  { prompt: 'Trong tâm lý học, hiện tượng người có năng lực thấp ở một lĩnh vực lại thường đánh giá quá cao khả năng của bản thân gọi là hiệu ứng gì?', options: ['Hiệu ứng Dunning–Kruger', 'Hiệu ứng hào quang', 'Hiệu ứng đám đông', 'Hiệu ứng giả dược'], correctIndex: 0 },
+  { prompt: '"Năm ánh sáng" là đơn vị dùng để đo đại lượng vật lý nào?', options: ['Khoảng cách', 'Thời gian', 'Vận tốc', 'Cường độ sáng'], correctIndex: 0 },
+  { prompt: 'Nguyên lý triết học khuyên rằng giữa nhiều cách giải thích cùng một hiện tượng, nên ưu tiên giả thuyết đơn giản nhất có tên là gì?', options: ["Dao cạo Occam (Occam's razor)", 'Hiệu ứng cánh bướm', 'Nghịch lý Zeno', 'Nguyên lý bất định'], correctIndex: 0 },
+  { prompt: 'Công trình lăng mộ bằng đá cẩm thạch trắng nổi tiếng tại Ấn Độ do Hoàng đế Shah Jahan xây dựng để tưởng nhớ vợ là Mumtaz Mahal tên là gì?', options: ['Taj Mahal', 'Pháo đài Đỏ', 'Angkor Wat', 'Đền Hoa Sen'], correctIndex: 0 },
+  { prompt: 'Cự ly tiêu chuẩn chính thức của một cuộc thi chạy Marathon là bao nhiêu km?', options: ['42,195 km', '40,000 km', '41,500 km', '45,195 km'], correctIndex: 0 },
+  { prompt: 'Con sông nào dài nhất nước Mỹ?', options: ['Sông Missouri', 'Sông Mississippi', 'Sông Colorado', 'Sông Yukon'], correctIndex: 0 },
+  { prompt: 'Ai thực hiện chuyến bay có động cơ và điều khiển được đầu tiên năm 1903?', options: ['Anh em nhà Wright', 'Charles Lindbergh', 'Alberto Santos-Dumont', 'Leonardo da Vinci'], correctIndex: 0 },
+  { prompt: 'Tiểu bang thứ 50 của Hoa Kỳ là bang nào?', options: ['Hawaii', 'Alaska', 'Arizona', 'New Mexico'], correctIndex: 0 },
+  { prompt: 'Thượng viện Hoa Kỳ có bao nhiêu nghị sĩ?', options: ['100', '50', '435', '120'], correctIndex: 0 },
 ];
 
 function shuffleOptions(
@@ -221,10 +259,32 @@ export function generateMathQuestion(rng: () => number, index: number): QuizQues
   };
 }
 
+export function getQuizQuestionKey(q: Pick<QuizQuestion, 'prompt' | 'flagImage'>): string {
+  return q.flagImage ? `${q.prompt}|${q.flagImage}` : q.prompt;
+}
+
+export const QUIZ_FIXED_POOL_SIZE =
+  FLAG_BANK.length + CAPITAL_BANK.length + QUOTE_BANK.length + KNOWLEDGE_BANK.length;
+
+function prioritizeUnseen(
+  items: QuizQuestion[],
+  excludeKeys?: ReadonlySet<string>
+): QuizQuestion[] {
+  if (!excludeKeys || excludeKeys.size === 0) return items;
+  const unseen: QuizQuestion[] = [];
+  const seen: QuizQuestion[] = [];
+  for (const q of items) {
+    if (excludeKeys.has(getQuizQuestionKey(q))) seen.push(q);
+    else unseen.push(q);
+  }
+  return [...unseen, ...seen];
+}
+
 export function generateQuizDeck(
   category: 'mixed' | 'math' | 'knowledge',
   seed: string | number,
-  count = 15
+  count = 15,
+  excludeKeys?: ReadonlySet<string>
 ): QuizQuestion[] {
   const rng = createRng(seed);
 
@@ -278,27 +338,35 @@ export function generateQuizDeck(
     return Array.from({ length: count }, (_, i) => generateMathQuestion(rng, i));
   }
   if (category === 'knowledge') {
-    const combined = shuffleSeeded([...shuffledKnowledge, ...shuffledQuotes], rng);
+    const combined = prioritizeUnseen(
+      shuffleSeeded([...shuffledKnowledge, ...shuffledQuotes], rng),
+      excludeKeys
+    );
     return Array.from({ length: count }, (_, i) => combined[i % combined.length]);
   }
 
   // Mixed: at least 1 quote guaranteed, 0-1 math, and all remaining slots drawn uniformly
-  // from the single combined pool (remaining quotes + knowledge + flags + capitals)
+  // from the single combined pool (remaining quotes + knowledge + flags + capitals),
+  // prioritizing questions not yet seen in recent matches (shuffle-bag).
+  const orderedQuotes = prioritizeUnseen(shuffledQuotes, excludeKeys);
   const deck: QuizQuestion[] = [];
-  const guaranteedQuotes = count >= 1 && shuffledQuotes.length > 0 ? 1 : 0;
+  const guaranteedQuotes = count >= 1 && orderedQuotes.length > 0 ? 1 : 0;
   const mathCount = count >= 6 ? (rng() < 0.4 ? 1 : 0) : 0;
   const remainingCount = Math.max(0, count - guaranteedQuotes - mathCount);
 
   if (guaranteedQuotes === 1) {
-    deck.push(shuffledQuotes[0]);
+    deck.push(orderedQuotes[0]);
   }
   for (let i = 0; i < mathCount; i++) {
     deck.push(generateMathQuestion(rng, i));
   }
 
-  const uniformPool = shuffleSeeded(
-    [...shuffledQuotes.slice(guaranteedQuotes), ...shuffledKnowledge, ...shuffledFlags, ...shuffledCapitals],
-    rng
+  const uniformPool = prioritizeUnseen(
+    shuffleSeeded(
+      [...orderedQuotes.slice(guaranteedQuotes), ...shuffledKnowledge, ...shuffledFlags, ...shuffledCapitals],
+      rng
+    ),
+    excludeKeys
   );
   for (let i = 0; i < remainingCount; i++) {
     deck.push(uniformPool[i % uniformPool.length]);
@@ -356,9 +424,10 @@ export function createQuizBattleState(
   timePerQSec: number,
   seed: string | number,
   playerIds: Array<{ id: string; slotIndex: number }>,
-  now = Date.now()
+  now = Date.now(),
+  excludeKeys?: ReadonlySet<string>
 ): QuizBattleState {
-  const questions = generateQuizDeck(category, seed, 15);
+  const questions = generateQuizDeck(category, seed, 15, excludeKeys);
   const players: Record<string, QuizPlayerState> = {};
   for (const p of playerIds) {
     players[p.id] = {

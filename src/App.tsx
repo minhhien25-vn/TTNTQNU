@@ -144,12 +144,15 @@ export default function App() {
     }
   }, [pendingInviteCode, profile, socket.connected, activeRoom, socketJoinRoom]);
 
-  const handleAuthenticated = (token: string, user: UserProfile) => {
+  const handleAuthenticated = (token: string, user: UserProfile, isNewAccount = false) => {
     saveAuthToken(token);
     saveProfile(user);
     setAuthToken(token);
     setProfile(user);
     setAuthChecking(false);
+    if (isNewAccount) {
+      setProfileModalOpen(true);
+    }
   };
 
   const handleLogout = () => {

@@ -23,6 +23,20 @@ export const QuizBattleView: React.FC<{
   const question = state.questions[state.currentIndex];
   const myState = state.players[me.id];
   const prevPhaseRef = useRef(state.phase);
+  const questionCardRef = useRef<HTMLDivElement | null>(null);
+
+  // Ensure question + all 4 answers are visible whenever moving to a new question
+  useEffect(() => {
+    const el = questionCardRef.current;
+    if (!el) return;
+    const raf = requestAnimationFrame(() => {
+      const rect = el.getBoundingClientRect();
+      if (rect.bottom > window.innerHeight - 8 || rect.top < 60) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [state.currentIndex]);
 
   useEffect(() => {
     if (state.phase === 'reveal' && prevPhaseRef.current === 'question') {
@@ -71,9 +85,9 @@ export const QuizBattleView: React.FC<{
   const maxPoints = Math.max(1000, sortedStandings[0]?.points ?? 1000);
 
   return (
-    <div className="max-w-4xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5 animate-screen-in">
-      {/* Live Speed-Points Leaderboard */}
-      <div className={`grid gap-3 ${room.players.length === 2 ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3'}`}>
+    <div className="max-w-4xl mx-auto px-3 sm:px-6 py-2.5 sm:py-4 space-y-3 animate-screen-in">
+      {/* Live Speed-Points Leaderboard (compact to keep question + answers above the fold) */}
+      <div className={`grid gap-2 ${room.players.length === 2 ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3'}`}>
         {sortedStandings.map((ps, rankIdx) => {
           const p = playerMap.get(ps.playerId);
           if (!p) return null;
@@ -82,7 +96,7 @@ export const QuizBattleView: React.FC<{
           const hasAnswered = ps.lastAnswerIndex !== null;
 
           return (
-            <PaperCard key={p.id} className="relative p-3.5 space-y-2" elevated={p.id === me.id}>
+            <PaperCard key={p.id} className="relative p-2.5 space-y-1.5" elevated={p.id === me.id}>
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <span
@@ -92,7 +106,7 @@ export const QuizBattleView: React.FC<{
                     #{rankIdx + 1}
                   </span>
                   {room.players.length === 2 ? (
-                    <GeometricAvatar avatarId={p.avatarId} size={30} accentColor={color} />
+                    <GeometricAvatar avatarId={p.avatarId} size={24} accentColor={color} />
                   ) : (
                     <PlayerShapeMarker slotIndex={p.slotIndex} size={10} />
                   )}
@@ -113,7 +127,7 @@ export const QuizBattleView: React.FC<{
                   </div>
                 </div>
                 <div className="text-right shrink-0">
-                  <div className="font-mono-num text-base font-bold leading-tight" style={{ color: 'var(--text)' }}>
+                  <div className="font-mono-num text-sm sm:text-base font-bold leading-tight" style={{ color: 'var(--text)' }}>
                     {ps.points}
                   </div>
                   <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
@@ -123,7 +137,7 @@ export const QuizBattleView: React.FC<{
               </div>
 
               <div
-                className="w-full h-1.5 overflow-hidden"
+                className="w-full h-1 overflow-hidden"
                 style={{ backgroundColor: 'var(--bg)', borderRadius: '999px' }}
               >
                 <div
@@ -151,7 +165,8 @@ export const QuizBattleView: React.FC<{
       </div>
 
       {/* Question Paper Card */}
-      <PaperCard className="p-6 sm:p-8 space-y-5">
+      <div ref={questionCardRef} className="scroll-mt-16">
+      <PaperCard className="p-4 sm:p-5 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs" style={{ color: 'var(--text-muted)' }}>
           <span>
             Câu {state.currentIndex + 1}/{state.totalQuestions ?? state.questions.length} ·{' '}
@@ -166,9 +181,9 @@ export const QuizBattleView: React.FC<{
 
         {/* Flag visual placed cleanly above the question prompt */}
         {question.flagImage && (
-          <div className="flex justify-center pt-1">
+          <div className="flex justify-center">
             <div
-              className="p-2 border inline-flex items-center justify-center overflow-hidden"
+              className="p-1.5 border inline-flex items-center justify-center overflow-hidden"
               style={{
                 backgroundColor: 'var(--bg)',
                 borderColor: 'var(--border-strong)',
@@ -180,7 +195,7 @@ export const QuizBattleView: React.FC<{
                 src={question.flagImage}
                 alt="Quốc kỳ câu hỏi"
                 draggable={false}
-                className="h-28 sm:h-36 w-auto max-w-[260px] object-contain select-none"
+                className="h-20 sm:h-24 w-auto max-w-[220px] object-contain select-none"
                 style={{ borderRadius: '4px' }}
               />
             </div>
@@ -192,7 +207,7 @@ export const QuizBattleView: React.FC<{
           if (lines.length === 1) {
             return (
               <h2
-                className="text-xl sm:text-2xl font-bold tracking-tight text-center py-1 leading-snug"
+                className="text-lg sm:text-xl font-bold tracking-tight text-center leading-snug"
                 style={{ color: 'var(--text)' }}
               >
                 {question.prompt}
@@ -204,19 +219,19 @@ export const QuizBattleView: React.FC<{
           const viLine = hasSubtitle ? lines[1] : null;
           const askLine = lines[lines.length - 1];
           return (
-            <div className="text-center py-1 space-y-2">
+            <div className="text-center space-y-1">
               <h2
-                className="text-lg sm:text-xl font-bold tracking-tight leading-snug"
+                className="text-base sm:text-lg font-bold tracking-tight leading-snug"
                 style={{ color: 'var(--text)' }}
               >
                 {quoteLine}
               </h2>
               {viLine && (
-                <p className="text-sm sm:text-base italic leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                <p className="text-xs sm:text-sm italic leading-snug" style={{ color: 'var(--text-muted)' }}>
                   {viLine}
                 </p>
               )}
-              <p className="text-sm sm:text-base font-semibold pt-0.5" style={{ color: 'var(--text)' }}>
+              <p className="text-xs sm:text-sm font-semibold" style={{ color: 'var(--text)' }}>
                 {askLine}
               </p>
             </div>
@@ -236,7 +251,7 @@ export const QuizBattleView: React.FC<{
         />
 
         {/* 4 Answer buttons with 1-2-3-4 shortcuts */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {question.options.map((opt, idx) => {
             const isSelected = myState?.lastAnswerIndex === idx;
             const isCorrect = idx === question.correctIndex;
@@ -268,7 +283,7 @@ export const QuizBattleView: React.FC<{
                 disabled={!canAnswer}
                 onClick={() => chooseOption(idx)}
                 aria-label={`Đáp án ${idx + 1}: ${opt}`}
-                className="p-4 border text-left flex items-center gap-3.5 cursor-pointer disabled:cursor-default transition-all hover:opacity-90 active:scale-[0.99]"
+                className="p-3 sm:p-3.5 border text-left flex items-center gap-3 cursor-pointer disabled:cursor-default transition-all hover:opacity-90 active:scale-[0.99]"
                 style={{
                   backgroundColor: bgColor,
                   borderColor,
@@ -294,7 +309,7 @@ export const QuizBattleView: React.FC<{
         </div>
 
         {/* Status feedback */}
-        <div className="min-h-[20px] text-center text-xs" aria-live="polite" style={{ color: 'var(--text-muted)' }}>
+        <div className="min-h-[18px] text-center text-xs" aria-live="polite" style={{ color: 'var(--text-muted)' }}>
           {state.phase === 'question' && myState?.lastAnswerIndex !== null && (
             <span>Đã chốt đáp án — đồng hồ vẫn đếm ngược cho đến khi mọi người trả lời xong hoặc hết giờ...</span>
           )}
@@ -307,6 +322,7 @@ export const QuizBattleView: React.FC<{
           )}
         </div>
       </PaperCard>
+      </div>
     </div>
   );
 };

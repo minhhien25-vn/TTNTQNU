@@ -5,7 +5,7 @@ import { BrandLogoMark } from './SvgIcons';
 import { Button, PaperCard } from './UIPrimitives';
 
 export const AuthScreen: React.FC<{
-  onAuthenticated: (token: string, user: UserProfile) => void;
+  onAuthenticated: (token: string, user: UserProfile, isNewAccount: boolean) => void;
 }> = ({ onAuthenticated }) => {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [username, setUsername] = useState('');
@@ -59,7 +59,7 @@ export const AuthScreen: React.FC<{
         setError(data.error || 'Không thể xác thực. Vui lòng thử lại.');
         return;
       }
-      onAuthenticated(data.token, data.user);
+      onAuthenticated(data.token, data.user, mode === 'register');
     } catch {
       setError('Không thể kết nối máy chủ. Vui lòng thử lại.');
     } finally {
@@ -138,7 +138,6 @@ export const AuthScreen: React.FC<{
                 setUsername(e.target.value);
                 if (error) setError('');
               }}
-              placeholder="Ví dụ: minh_caro"
               className="w-full px-3.5 py-2.5 text-sm border"
               style={{
                 backgroundColor: 'var(--bg)',
@@ -167,7 +166,6 @@ export const AuthScreen: React.FC<{
                 setPassword(e.target.value);
                 if (error) setError('');
               }}
-              placeholder="Tối thiểu 6 ký tự"
               className="w-full px-3.5 py-2.5 text-sm border"
               style={{
                 backgroundColor: 'var(--bg)',
@@ -197,7 +195,6 @@ export const AuthScreen: React.FC<{
                   setConfirmPassword(e.target.value);
                   if (error) setError('');
                 }}
-                placeholder="Nhập lại mật khẩu phía trên"
                 className="w-full px-3.5 py-2.5 text-sm border"
                 style={{
                   backgroundColor: 'var(--bg)',

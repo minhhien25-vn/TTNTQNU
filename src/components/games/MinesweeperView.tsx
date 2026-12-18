@@ -27,7 +27,7 @@ export const MinesweeperView: React.FC<{
       clearTimeout(shockwaveTimerRef.current);
       shockwaveTimerRef.current = null;
     }
-  }, [room.roundNumber, state.seed]);
+  }, [room.code, room.roundNumber]);
 
   useEffect(() => {
     return () => {
@@ -35,11 +35,25 @@ export const MinesweeperView: React.FC<{
     };
   }, []);
 
+  const maxFrozenUntil = Object.values(state.players).reduce(
+    (max, p) => (p.frozenUntil > max ? p.frozenUntil : max),
+    0
+  );
+
   useEffect(() => {
-    setNow(Date.now() + clockOffsetMs);
-    const id = setInterval(() => setNow(Date.now() + clockOffsetMs), 200);
+    const syncNow = () => Date.now() + clockOffsetMs;
+    const current = syncNow();
+    setNow(current);
+    if (maxFrozenUntil <= current) return;
+    const id = setInterval(() => {
+      const next = syncNow();
+      setNow(next);
+      if (next >= maxFrozenUntil) {
+        clearInterval(id);
+      }
+    }, 200);
     return () => clearInterval(id);
-  }, [clockOffsetMs]);
+  }, [maxFrozenUntil, clockOffsetMs]);
 
   useEffect(() => {
     if (!myState) return;
@@ -260,7 +274,7 @@ export const MinesweeperView: React.FC<{
                     key={idx}
                     type="button"
                     role="gridcell"
-                    disabled={!canInteract && !revealed}
+                    disabled={!canInteract}
                     onClick={() => handleCellPrimary(idx)}
                     onContextMenu={(e) => handleCellContext(e, idx)}
                     aria-label={`Hàng ${r + 1} cột ${c + 1}, ${cellLabel}`}

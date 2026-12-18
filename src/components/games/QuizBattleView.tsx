@@ -1,5 +1,10 @@
 import React, { useEffect, useRef } from 'react';
-import { sortQuizStandings, type QuizBattleState, type QuizQuestionCategory } from '../../game/quiz';
+import {
+  FLAG_ASSET_PATHS,
+  sortQuizStandings,
+  type QuizBattleState,
+  type QuizQuestionCategory,
+} from '../../game/quiz';
 import { PLAYER_PALETTE, type RoomSnapshot, type UserProfile } from '../../game/types';
 import { GeometricAvatar, PlayerShapeMarker } from '../SvgIcons';
 import { PaperCard, TurnTimerBar } from '../UIPrimitives';
@@ -24,6 +29,14 @@ export const QuizBattleView: React.FC<{
   const myState = state.players[me.id];
   const prevPhaseRef = useRef(state.phase);
   const questionCardRef = useRef<HTMLDivElement | null>(null);
+
+  // Preload the active flag SVGs once so flag/capital questions appear instantaneously
+  useEffect(() => {
+    for (const src of FLAG_ASSET_PATHS) {
+      const img = new Image();
+      img.src = src;
+    }
+  }, []);
 
   // Ensure question + all 4 answers are visible whenever moving to a new question
   useEffect(() => {

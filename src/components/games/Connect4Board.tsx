@@ -100,7 +100,13 @@ export const Connect4Board: React.FC<{
                     </span>
                   </div>
                   <div className="text-[11px]" style={{ color: active ? color : 'var(--text-muted)' }}>
-                    {active ? (player.id === me.id ? 'Lượt bạn thả xu' : 'Đang tính nước...') : 'Đang chờ'}
+                    {!player.connected
+                      ? 'Mất kết nối (20s)...'
+                      : active
+                        ? player.id === me.id
+                          ? 'Lượt bạn thả xu'
+                          : 'Đang tính nước...'
+                        : 'Đang chờ'}
                   </div>
                 </div>
               </div>
@@ -185,25 +191,32 @@ export const Connect4Board: React.FC<{
               return (
                 <div key={`${idx}-${cell}`} className="relative flex items-center justify-center p-[11%]">
                   <div
-                    className={`w-full h-full rounded-full flex items-center justify-center ${isWin ? 'animate-disc-win' : ''}`}
+                    className="w-full h-full"
                     style={{
-                      backgroundColor: discColor,
-                      boxShadow: isWin
-                        ? '0 0 0 3px var(--surface), 0 0 0 5px var(--text)'
-                        : 'inset 0 -3px 0 rgba(0,0,0,0.18)',
                       animation: isLast
                         ? `c4Drop${r} ${dropDuration}ms cubic-bezier(0.25, 1.32, 0.5, 1) forwards`
                         : undefined,
                     }}
                   >
-                    {/* Colorblind-safe geometric emblem inside every disc */}
-                    <svg viewBox="0 0 24 24" className="w-[46%] h-[46%]" aria-hidden="true">
-                      {cell === 1 ? (
-                        <circle cx="12" cy="12" r="6" fill="none" stroke="var(--surface)" strokeWidth="2.4" />
-                      ) : (
-                        <polygon points="12,5 19,12 12,19 5,12" fill="none" stroke="var(--surface)" strokeWidth="2.4" />
-                      )}
-                    </svg>
+                    <div
+                      className={`w-full h-full rounded-full flex items-center justify-center ${isWin ? 'animate-disc-win' : ''}`}
+                      style={{
+                        backgroundColor: discColor,
+                        boxShadow: isWin
+                          ? '0 0 0 3px var(--surface), 0 0 0 5px var(--text)'
+                          : 'inset 0 -3px 0 rgba(0,0,0,0.18)',
+                        animationDelay: isWin && isLast ? `${dropDuration}ms` : undefined,
+                      }}
+                    >
+                      {/* Colorblind-safe geometric emblem inside every disc */}
+                      <svg viewBox="0 0 24 24" className="w-[46%] h-[46%]" aria-hidden="true">
+                        {cell === 1 ? (
+                          <circle cx="12" cy="12" r="6" fill="none" stroke="var(--surface)" strokeWidth="2.4" />
+                        ) : (
+                          <polygon points="12,5 19,12 12,19 5,12" fill="none" stroke="var(--surface)" strokeWidth="2.4" />
+                        )}
+                      </svg>
+                    </div>
                   </div>
                 </div>
               );

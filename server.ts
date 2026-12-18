@@ -68,6 +68,10 @@ export async function createAppServer(opts: AppServerOptions = {}): Promise<Runn
     onUserRegistered: () => roomManager.broadcastUsersDirectory(),
   });
 
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'Không tìm thấy endpoint API.' });
+  });
+
   const httpServer = http.createServer(app);
   const wss = new WebSocketServer({ server: httpServer, path: '/ws', maxPayload: 64 * 1024 });
 

@@ -42,13 +42,14 @@ const CAPITAL_BANK: Array<{
   { flagImage: '/flags/f28.svg', country: 'Philippines', options: ['Cebu', 'Manila', 'Davao', 'Quezon City'], correctIndex: 1 },
 ];
 
+export const FLAG_ASSET_PATHS: readonly string[] = Array.from(
+  new Set([...FLAG_BANK.map((f) => f.flagImage), ...CAPITAL_BANK.map((c) => c.flagImage)])
+);
+
 const QUOTE_BANK: Array<{ prompt: string; options: [string, string, string, string]; correctIndex: number }> = [
-  { prompt: '"Government of the people, by the people, for the people"\n(Chính quyền của dân, do dân và vì dân)\nCâu nói đó là của ai?', options: ['Abraham Lincoln', 'George Washington', 'Thomas Jefferson', 'Franklin D. Roosevelt'], correctIndex: 0 },
   { prompt: '"Veni, vidi, vici"\n(Tôi đến, tôi thấy, tôi chinh phục)\nCâu nói đó là của ai?', options: ['Julius Caesar', 'Alexander Đại đế', 'Napoleon Bonaparte', 'Augustus'], correctIndex: 0 },
   { prompt: '"All animals are equal, but some animals are more equal than others"\n(Mọi con vật đều bình đẳng, nhưng một số con vật bình đẳng hơn những con khác)\nCâu nói đó là của ai?', options: ['George Orwell', 'Aldous Huxley', 'Ray Bradbury', 'Charles Dickens'], correctIndex: 0 },
-  { prompt: '"Now I am become Death, the destroyer of worlds"\nCâu nói đó gắn liền với ai?', options: ['J. Robert Oppenheimer', 'Albert Einstein', 'Enrico Fermi', 'Richard Feynman'], correctIndex: 0 },
   { prompt: '"Power tends to corrupt, and absolute power corrupts absolutely"\n(Quyền lực có xu hướng tha hóa con người, và quyền lực tuyệt đối thì tha hóa tuyệt đối)\nCâu nói đó là của ai?', options: ['Lord Acton', 'Niccolò Machiavelli', 'Montesquieu', 'Thomas Hobbes'], correctIndex: 0 },
-  { prompt: '"I think, therefore I am"\n(Tôi tư duy, nên tôi tồn tại)\nCâu nói đó là của ai?', options: ['René Descartes', 'Immanuel Kant', 'Aristotle', 'Socrates'], correctIndex: 0 },
   { prompt: '"Stay hungry, stay foolish"\nCâu nói đó gắn liền với ai?', options: ['Steve Jobs', 'Bill Gates', 'Elon Musk', 'Jeff Bezos'], correctIndex: 0 },
   { prompt: '"Knowledge is power"\n(Tri thức là sức mạnh)\nCâu nói đó là của ai?', options: ['Francis Bacon', 'Isaac Newton', 'John Locke', 'Voltaire'], correctIndex: 0 },
   { prompt: '"Ask not what your country can do for you; ask what you can do for your country"\n(Đừng hỏi Tổ quốc đã làm gì cho ta, mà hãy hỏi ta đã làm gì cho Tổ quốc hôm nay)\nCâu nói đó là của ai?', options: ['John F. Kennedy', 'Abraham Lincoln', 'Winston Churchill', 'Franklin D. Roosevelt'], correctIndex: 0 },
@@ -89,7 +90,7 @@ const KNOWLEDGE_BANK: Array<{ prompt: string; options: [string, string, string, 
   // Kiến thức Việt Nam & Trung Quốc
   { prompt: 'Di sản thiên nhiên thế giới Vịnh Hạ Long thuộc tỉnh nào?', options: ['Quảng Ninh', 'Hải Phòng', 'Thanh Hóa', 'Khánh Hòa'], correctIndex: 0 },
   { prompt: 'Bốn phát minh lớn của Trung Quốc cổ đại gồm làm giấy, la bàn, thuốc súng và phát minh nào?', options: ['Kỹ thuật in', 'Đồng hồ cơ', 'Kính thiên văn', 'Máy hơi nước'], correctIndex: 0 },
-  { prompt: 'Hang động tự nhiên lớn nhất thế giới (Sơn Đoòng) nằm ở tỉnh nào của Việt Nam?', options: ['Quảng Bình', 'Ninh Bình', 'Thanh Hóa', 'Nghệ An'], correctIndex: 0 },
+  { prompt: 'Hang động tự nhiên lớn nhất thế giới (Sơn Đoòng) nằm ở tỉnh nào của Việt Nam?', options: ['Quảng Trị', 'Ninh Bình', 'Thanh Hóa', 'Nghệ An'], correctIndex: 0 },
   { prompt: 'Đảo nào có diện tích lớn nhất Việt Nam?', options: ['Phú Quốc', 'Cát Bà', 'Lý Sơn', 'Côn Đảo'], correctIndex: 0 },
   { prompt: 'Thành phố nào là trung tâm tài chính lớn nhất và đông dân nhất Trung Quốc?', options: ['Thượng Hải', 'Bắc Kinh', 'Quảng Châu', 'Thâm Quyến'], correctIndex: 0 },
   { prompt: 'Đập thủy điện lớn nhất thế giới ở Trung Quốc tên là gì?', options: ['Đập Tam Hiệp', 'Đập Bạch Hạc Than', 'Đập Cát Châu Bá', 'Đập Nhị Than'], correctIndex: 0 },
@@ -142,7 +143,6 @@ const KNOWLEDGE_BANK: Array<{ prompt: string; options: [string, string, string, 
   { prompt: 'Con phố nào ở New York được xem là biểu tượng của trung tâm tài chính Hoa Kỳ và thế giới?', options: ['Phố Wall', 'Đại lộ Số 5', 'Phố Broadway', 'Đại lộ Pennsylvania'], correctIndex: 0 },
   { prompt: 'Trung tâm công nghệ cao "Thung lũng Silicon" nằm ở tiểu bang nào của Hoa Kỳ?', options: ['California', 'Texas', 'New York', 'Washington'], correctIndex: 0 },
   { prompt: 'Theo Hiến pháp Hoa Kỳ hiện hành, một Tổng thống được bầu tối đa bao nhiêu nhiệm kỳ?', options: ['2 nhiệm kỳ', '1 nhiệm kỳ', '3 nhiệm kỳ', 'Không giới hạn'], correctIndex: 0 },
-  { prompt: 'Tổng thống Mỹ nào đã ban hành Tuyên ngôn Giải phóng nô lệ vào năm 1863?', options: ['Abraham Lincoln', 'George Washington', 'Thomas Jefferson', 'Ulysses S. Grant'], correctIndex: 0 },
   { prompt: 'Căn cứ hải quân nào của Mỹ bị Nhật Bản tấn công bất ngờ ngày 7/12/1941, kéo Mỹ vào Thế chiến II?', options: ['Trân Châu Cảng', 'Vịnh Guantanamo', 'Đảo Midway', 'Căn cứ Norfolk'], correctIndex: 0 },
   { prompt: 'Trụ sở chính của Liên Hợp Quốc đặt tại thành phố nào của Hoa Kỳ?', options: ['New York', 'Washington, D.C.', 'San Francisco', 'Chicago'], correctIndex: 0 },
   { prompt: 'Vườn quốc gia đầu tiên trên thế giới (thành lập năm 1872 tại Mỹ) có tên là gì?', options: ['Yellowstone', 'Yosemite', 'Grand Canyon', 'Everglades'], correctIndex: 0 },
@@ -157,8 +157,6 @@ const KNOWLEDGE_BANK: Array<{ prompt: string; options: [string, string, string, 
   { prompt: 'Vị Sa hoàng nào đã sáng lập thành phố Saint Petersburg năm 1703 để mở "cửa sổ nhìn ra châu Âu"?', options: ['Pyotr Đại đế', 'Ivan Bạo chúa', 'Ekaterina Đại đế', 'Nikolai II'], correctIndex: 0 },
   { prompt: 'Trận đánh bước ngoặt nào giai đoạn 1942–1943 tại Liên Xô đã đảo ngược cục diện Thế chiến thứ hai?', options: ['Trận Stalingrad', 'Trận Kursk', 'Trận Moskva', 'Trận Berlin'], correctIndex: 0 },
   { prompt: 'Ai là Tổng thống đầu tiên của Liên bang Nga sau khi Liên Xô tan rã năm 1991?', options: ['Boris Yeltsin', 'Mikhail Gorbachev', 'Vladimir Putin', 'Dmitry Medvedev'], correctIndex: 0 },
-  { prompt: 'Hạ viện trong Quốc hội Liên bang Nga có tên gọi là gì?', options: ['Duma Quốc gia', 'Hội đồng Liên bang', 'Xô viết Tối cao', 'Điện Kremlin'], correctIndex: 0 },
-  { prompt: 'Quần thể pháo đài lịch sử ở trung tâm Moskva và là nơi làm việc của Tổng thống Nga gọi là gì?', options: ['Điện Kremlin', 'Cung điện Mùa đông', 'Nhà thờ Thánh Basil', 'Quảng trường Đỏ'], correctIndex: 0 },
   { prompt: 'Nhà hóa học người Nga nào đã xây dựng Bảng tuần hoàn các nguyên tố hóa học năm 1869?', options: ['Dmitri Mendeleev', 'Mikhail Lomonosov', 'Ivan Pavlov', 'Andrei Sakharov'], correctIndex: 0 },
   { prompt: 'Bộ búp bê gỗ truyền thống nổi tiếng của Nga gồm nhiều con lồng vào nhau gọi là gì?', options: ['Matryoshka', 'Balalaika', 'Samovar', 'Ushanka'], correctIndex: 0 },
   // Kiến thức mở rộng (Khoa học, Vũ trụ, Lịch sử, Văn học, Tâm lý, Địa lý)
@@ -177,7 +175,6 @@ const KNOWLEDGE_BANK: Array<{ prompt: string; options: [string, string, string, 
   { prompt: 'Nhà thơ đời Đường nào được mệnh danh là "Thi tiên"?', options: ['Lý Bạch', 'Đỗ Phủ', 'Bạch Cư Dị', 'Vương Duy'], correctIndex: 0 },
   { prompt: 'Tác giả của tác phẩm "AQ chính truyện" là ai?', options: ['Lỗ Tấn', 'Lão Xá', 'Ba Kim', 'Mạc Ngôn'], correctIndex: 0 },
   { prompt: 'Tuyên ngôn Độc lập Hoa Kỳ được thông qua vào ngày nào?', options: ['4/7/1776', '4/7/1775', '4/7/1789', '14/7/1789'], correctIndex: 0 },
-  { prompt: 'Ai là tác giả chính soạn thảo Tuyên ngôn Độc lập Hoa Kỳ?', options: ['Thomas Jefferson', 'George Washington', 'Benjamin Franklin', 'John Adams'], correctIndex: 0 },
   { prompt: 'Ứng viên Tổng thống Hoa Kỳ cần tối thiểu bao nhiêu phiếu đại cử tri để thắng?', options: ['270 trên 538', '250 trên 500', '275 trên 538', '300 trên 538'], correctIndex: 0 },
   { prompt: 'Tác giả của tiểu thuyết "Tội ác và trừng phạt" là ai?', options: ['Fyodor Dostoevsky', 'Leo Tolstoy', 'Anton Chekhov', 'Alexander Pushkin'], correctIndex: 0 },
   { prompt: 'Ai là người soạn nhạc cho vở ballet "Hồ thiên nga"?', options: ['Pyotr Tchaikovsky', 'Sergei Rachmaninoff', 'Igor Stravinsky', 'Ludwig van Beethoven'], correctIndex: 0 },
@@ -190,7 +187,6 @@ const KNOWLEDGE_BANK: Array<{ prompt: string; options: [string, string, string, 
   { prompt: 'Nguyên lý triết học khuyên rằng giữa nhiều cách giải thích cùng một hiện tượng, nên ưu tiên giả thuyết đơn giản nhất có tên là gì?', options: ["Dao cạo Occam (Occam's razor)", 'Hiệu ứng cánh bướm', 'Nghịch lý Zeno', 'Nguyên lý bất định'], correctIndex: 0 },
   { prompt: 'Công trình lăng mộ bằng đá cẩm thạch trắng nổi tiếng tại Ấn Độ do Hoàng đế Shah Jahan xây dựng để tưởng nhớ vợ là Mumtaz Mahal tên là gì?', options: ['Taj Mahal', 'Pháo đài Đỏ', 'Angkor Wat', 'Đền Hoa Sen'], correctIndex: 0 },
   { prompt: 'Cự ly tiêu chuẩn chính thức của một cuộc thi chạy Marathon là bao nhiêu km?', options: ['42,195 km', '40,000 km', '41,500 km', '45,195 km'], correctIndex: 0 },
-  { prompt: 'Con sông nào dài nhất nước Mỹ?', options: ['Sông Missouri', 'Sông Mississippi', 'Sông Colorado', 'Sông Yukon'], correctIndex: 0 },
   { prompt: 'Ai thực hiện chuyến bay có động cơ và điều khiển được đầu tiên năm 1903?', options: ['Anh em nhà Wright', 'Charles Lindbergh', 'Alberto Santos-Dumont', 'Leonardo da Vinci'], correctIndex: 0 },
   { prompt: 'Tiểu bang thứ 50 của Hoa Kỳ là bang nào?', options: ['Hawaii', 'Alaska', 'Arizona', 'New Mexico'], correctIndex: 0 },
   { prompt: 'Thượng viện Hoa Kỳ có bao nhiêu nghị sĩ?', options: ['100', '50', '435', '120'], correctIndex: 0 },
@@ -259,8 +255,12 @@ export function generateMathQuestion(rng: () => number, index: number): QuizQues
   };
 }
 
-export function getQuizQuestionKey(q: Pick<QuizQuestion, 'prompt' | 'flagImage'>): string {
-  return q.flagImage ? `${q.prompt}|${q.flagImage}` : q.prompt;
+export function getQuizQuestionKey(
+  q: Pick<QuizQuestion, 'prompt' | 'flagImage' | 'options' | 'correctIndex'>
+): string {
+  const answer =
+    q.correctIndex >= 0 && q.correctIndex < q.options.length ? q.options[q.correctIndex] : '';
+  return `${q.prompt}|${q.flagImage ?? ''}|${answer}`;
 }
 
 export const QUIZ_FIXED_POOL_SIZE =
@@ -419,6 +419,20 @@ export function sortQuizStandings(players: QuizPlayerState[]): QuizPlayerState[]
   });
 }
 
+function pickQuizWinnerId(players: QuizPlayerState[]): string | null {
+  const sorted = sortQuizStandings(players);
+  if (sorted.length === 0) return null;
+  if (
+    sorted.length >= 2 &&
+    sorted[0].points === sorted[1].points &&
+    sorted[0].correctCount === sorted[1].correctCount &&
+    sorted[0].totalResponseMs === sorted[1].totalResponseMs
+  ) {
+    return null;
+  }
+  return sorted[0].playerId;
+}
+
 export function createQuizBattleState(
   category: 'mixed' | 'math' | 'knowledge',
   timePerQSec: number,
@@ -540,16 +554,7 @@ export function resolveQuizRound(state: QuizBattleState, now = Date.now()): Quiz
 
   if (state.currentIndex >= state.questions.length - 1) {
     phase = 'finished';
-    const sorted = sortQuizStandings(Object.values(nextPlayers));
-    if (
-      sorted.length >= 2 &&
-      sorted[0].points === sorted[1].points &&
-      sorted[0].correctCount === sorted[1].correctCount
-    ) {
-      winnerId = null; // exact draw
-    } else {
-      winnerId = sorted[0]?.playerId ?? null;
-    }
+    winnerId = pickQuizWinnerId(Object.values(nextPlayers));
   }
 
   return {
@@ -565,15 +570,10 @@ export function advanceQuizQuestion(state: QuizBattleState, now = Date.now()): Q
   if (state.phase !== 'reveal') return state;
   const nextIndex = state.currentIndex + 1;
   if (nextIndex >= state.questions.length) {
-    const sorted = sortQuizStandings(Object.values(state.players));
-    const isDraw =
-      sorted.length >= 2 &&
-      sorted[0].points === sorted[1].points &&
-      sorted[0].correctCount === sorted[1].correctCount;
     return {
       ...state,
       phase: 'finished',
-      winnerId: isDraw ? null : (sorted[0]?.playerId ?? null),
+      winnerId: pickQuizWinnerId(Object.values(state.players)),
     };
   }
 

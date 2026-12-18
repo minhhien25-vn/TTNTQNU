@@ -15,7 +15,9 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 export const Button: React.FC<ButtonProps> = ({
   variant = 'secondary',
   size = 'md',
+  type = 'button',
   className = '',
+  style,
   children,
   onClick,
   ...rest
@@ -55,11 +57,12 @@ export const Button: React.FC<ButtonProps> = ({
   return (
     <button
       {...rest}
+      type={type}
       onClick={(e) => {
         soundEngine.playSoftClick();
         onClick?.(e);
       }}
-      style={{ ...variantStyle, borderRadius: 'var(--radius-sm)' }}
+      style={{ ...variantStyle, borderRadius: 'var(--radius-sm)', ...style }}
       className={`inline-flex items-center justify-center gap-2 font-medium border whitespace-nowrap shrink-0 cursor-pointer transition-all duration-150 hover:opacity-90 active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed ${sizeClass} ${className}`}
     >
       {children}
@@ -115,7 +118,7 @@ export const Modal: React.FC<{
       }}
     >
       <div
-        className={`w-full ${maxWidthClass} border animate-screen-in p-6`}
+        className={`w-full ${maxWidthClass} max-h-[90dvh] overflow-y-auto border animate-screen-in p-6`}
         style={{
           backgroundColor: 'var(--surface)',
           borderColor: 'var(--border)',

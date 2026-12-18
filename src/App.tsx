@@ -172,8 +172,11 @@ export default function App() {
     }
   };
 
-  const handleSaveProfile = async (nickname: string, avatarId: number) => {
-    if (!profile || !authToken) return;
+  const handleSaveProfile = async (
+    nickname: string,
+    avatarId: number
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!profile || !authToken) return { ok: false, error: 'Phiên đăng nhập không hợp lệ.' };
     try {
       const res = await fetch('/api/auth/profile', {
         method: 'PATCH',
@@ -183,19 +186,21 @@ export default function App() {
         },
         body: JSON.stringify({ nickname, avatarId }),
       });
-      if (res.ok) {
-        const data = (await res.json()) as { user?: UserProfile };
-        if (data.user) {
-          saveProfile(data.user);
-          setProfile(data.user);
+      const data = (await res.json().catch(() => ({}))) as { user?: UserProfile; error?: string };
+      if (!res.ok || !data.user) {
+        if (res.status === 401) {
+          handleAuthInvalid();
+          setProfileModalOpen(false);
         }
+        return { ok: false, error: data.error || 'Không thể lưu thay đổi hồ sơ.' };
       }
+      saveProfile(data.user);
+      setProfile(data.user);
+      setProfileModalOpen(false);
+      return { ok: true };
     } catch {
-      const next: UserProfile = { ...profile, nickname, avatarId };
-      saveProfile(next);
-      setProfile(next);
+      return { ok: false, error: 'Không thể kết nối máy chủ. Vui lòng thử lại.' };
     }
-    setProfileModalOpen(false);
   };
 
   const toggleTheme = () => {
@@ -387,18 +392,31 @@ export default function App() {
         </div>
       </header>
 
-      {/* Reconnection warning banner when online socket drops mid-room */}
-      {!isSolo && activeRoom && !socket.connected && (
+      {/* Reconnection / session-replaced warning banner */}
+      {!isSolo && !socket.connected && (socket.sessionReplaced || activeRoom) && (
         <div
           role="alert"
-          className="px-4 py-2 text-xs text-center font-medium border-b"
+          className="px-4 py-2 text-xs text-center font-medium border-b flex items-center justify-center gap-3 flex-wrap"
           style={{
             backgroundColor: 'var(--warning-soft)',
             borderColor: 'var(--warning)',
             color: 'var(--warning)',
           }}
         >
-          Mất kết nối máy chủ — hệ thống giữ vị trí của bạn trong 20 giây và đang tự động kết nối lại...
+          <span>
+            {socket.sessionReplaced
+              ? 'Tài khoản đã được đăng nhập ở một tab hoặc thiết bị khác.'
+              : 'Mất kết nối máy chủ — hệ thống giữ vị trí của bạn trong 20 giây và đang tự động kết nối lại...'}
+          </span>
+          {socket.sessionReplaced && (
+            <button
+              type="button"
+              onClick={socket.reconnectNow}
+              className="underline font-semibold cursor-pointer hover:opacity-80"
+            >
+              Kết nối lại tại đây
+            </button>
+          )}
         </div>
       )}
 

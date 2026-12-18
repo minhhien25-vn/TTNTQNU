@@ -598,3 +598,183 @@ test('Server P2: AuthStore atomic write & session TTL, Snake packed wire + count
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('Server Regressions: hashed session tokens, API 404 JSON, Minesweeper seed redaction, BO3 forfeit, WS 4000 replace & lobby disconnect guard', async () => {
+  const { srv, baseUrl, wsUrl, tmpDir } = await startTestServer({
+    reconnectGraceMs: 250,
+  });
+  try {
+    // 1. Unknown /api/* route returns 404 JSON instead of SPA HTML
+    const notFound = await fetch(`${baseUrl}/api/nonexistent`);
+    assert.equal(notFound.status, 404);
+    const nfJson = (await notFound.json()) as { error?: string };
+    assert.ok(nfJson.error);
+
+    // 2. Register users; sessions.json stores SHA-256 hash, never plaintext Bearer token
+    const u1 = await registerUser(baseUrl, 'reg_host');
+    const u2 = await registerUser(baseUrl, 'reg_guest');
+    assert.ok(u1.data.token && u2.data.token && u1.data.user && u2.data.user);
+    const rawSessions = fs.readFileSync(path.join(tmpDir, 'sessions.json'), 'utf-8');
+    assert.equal(rawSessions.includes(u1.data.token), false, 'Plaintext session token must not be written to disk');
+    const parsedSessions = JSON.parse(rawSessions) as Record<string, unknown>;
+    assert.ok(
+      Object.keys(parsedSessions).every((k) => /^[a-f0-9]{64}$/.test(k)),
+      'Session storage keys must be SHA-256 hex digests'
+    );
+
+    // Non-string profile nickname returns 400 instead of "[object Object]"
+    const badProfile = await fetch(`${baseUrl}/api/auth/profile`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${u1.data.token}`,
+      },
+      body: JSON.stringify({ nickname: { bad: true } }),
+    });
+    assert.equal(badProfile.status, 400);
+
+    // 3. Minesweeper hides seed & safeStartIdx during active gameplay
+    const c1 = await connectWs(wsUrl);
+    const c2 = await connectWs(wsUrl);
+    c1.ws.send(JSON.stringify({ type: 'hello', payload: { token: u1.data.token } }));
+    c2.ws.send(JSON.stringify({ type: 'hello', payload: { token: u2.data.token } }));
+    await c1.waitFor((m) => m.type === 'online_stats');
+    await c2.waitFor((m) => m.type === 'online_stats');
+
+    c1.ws.send(JSON.stringify({ type: 'room_create', payload: { gameId: 'minesweeper' } }));
+    await c1.waitFor((m) => m.type === 'room_state');
+    c1.ws.send(JSON.stringify({ type: 'room_add_bot', payload: { difficulty: 'easy' } }));
+    await c1.waitFor(
+      (m) => m.type === 'room_state' && ((m.payload as { players: unknown[] }).players.length === 2)
+    );
+    c1.messages.length = 0;
+    c1.ws.send(JSON.stringify({ type: 'room_start' }));
+    const msStart = await c1.waitFor(
+      (m) => m.type === 'room_state' && (m.payload as { status: string }).status === 'playing'
+    );
+    const msGs = (msStart.payload as { gameState: { seed: string; safeStartIdx: number; map: { safeStartIdx: number } } }).gameState;
+    assert.equal(msGs.seed, '', 'Minesweeper seed must be redacted during active gameplay');
+    assert.equal(msGs.safeStartIdx, -1, 'Minesweeper safeStartIdx must be redacted during active gameplay');
+    assert.equal(msGs.map.safeStartIdx, -1);
+
+    c1.ws.send(JSON.stringify({ type: 'room_leave' }));
+
+    // 4. Matchmaking keeps Caro blockTwoEnds=true and false strictly separate
+    c1.ws.send(
+      JSON.stringify({
+        type: 'matchmaking_join',
+        payload: { gameId: 'caro', configOverrides: { caroBlockTwoEnds: true } },
+      })
+    );
+    c2.ws.send(
+      JSON.stringify({
+        type: 'matchmaking_join',
+        payload: { gameId: 'caro', configOverrides: { caroBlockTwoEnds: false } },
+      })
+    );
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(srv.roomManager.getRoomCount(), 0, 'Different Caro blockTwoEnds rules must not match');
+    c1.ws.send(JSON.stringify({ type: 'matchmaking_cancel' }));
+    c2.ws.send(JSON.stringify({ type: 'matchmaking_cancel' }));
+
+    // 5. BO3 1v1 voluntary leave mid-game ends the entire series immediately (no 1-player round_end)
+    c1.messages.length = 0;
+    c1.ws.send(
+      JSON.stringify({
+        type: 'room_create',
+        payload: { gameId: 'caro', configOverrides: { bestOf: 3 } },
+      })
+    );
+    const bo3Lobby = await c1.waitFor(
+      (m) => m.type === 'room_state' && (m.payload as { gameId: string }).gameId === 'caro'
+    );
+    const bo3Code = (bo3Lobby.payload as { code: string }).code;
+    c2.ws.send(JSON.stringify({ type: 'room_join', payload: { code: bo3Code } }));
+    await c2.waitFor((m) => m.type === 'room_state' && (m.payload as { code: string }).code === bo3Code);
+    c2.ws.send(JSON.stringify({ type: 'room_toggle_ready' }));
+    await c1.waitFor(
+      (m) =>
+        m.type === 'room_state' &&
+        (m.payload as { players: Array<{ ready: boolean }> }).players.length === 2 &&
+        (m.payload as { players: Array<{ ready: boolean }> }).players.every((p) => p.ready)
+    );
+    c1.ws.send(JSON.stringify({ type: 'room_start' }));
+    await c1.waitFor(
+      (m) =>
+        m.type === 'room_state' &&
+        (m.payload as { code: string; status: string }).code === bo3Code &&
+        (m.payload as { status: string }).status === 'playing'
+    );
+    c1.messages.length = 0;
+    c2.ws.send(JSON.stringify({ type: 'room_leave' }));
+    const bo3End = await c1.waitFor(
+      (m) =>
+        m.type === 'room_state' &&
+        (m.payload as { code: string; status: string }).code === bo3Code &&
+        (m.payload as { status: string }).status === 'match_end'
+    );
+    assert.equal(
+      (bo3End.payload as { result: { isSeriesOver: boolean; winnerId: string } }).result.isSeriesOver,
+      true
+    );
+    assert.equal(
+      (bo3End.payload as { result: { winnerId: string } }).result.winnerId,
+      u1.data.user.id
+    );
+
+    // 6. Session replacement closes previous socket with code 4000, and room_start rejects disconnected lobby players
+    const c1Tab2 = await connectWs(wsUrl);
+    const oldClosePromise = c1.waitForClose(2000);
+    c1Tab2.ws.send(JSON.stringify({ type: 'hello', payload: { token: u1.data.token } }));
+    const oldClose = await oldClosePromise;
+    assert.equal(oldClose.code, 4000, 'Replaced session socket must close with code 4000');
+
+    // Create a Caro room, join guest, start -> disconnect guest -> host backs to lobby -> host cannot restart while guest is disconnected
+    c1Tab2.messages.length = 0;
+    c1Tab2.ws.send(JSON.stringify({ type: 'room_create', payload: { gameId: 'caro' } }));
+    const guardLobby = await c1Tab2.waitFor((m) => m.type === 'room_state');
+    const guardCode = (guardLobby.payload as { code: string }).code;
+    c2.ws.send(JSON.stringify({ type: 'room_join', payload: { code: guardCode } }));
+    await c2.waitFor((m) => m.type === 'room_state' && (m.payload as { code: string }).code === guardCode);
+    c2.ws.send(JSON.stringify({ type: 'room_toggle_ready' }));
+    await c1Tab2.waitFor(
+      (m) =>
+        m.type === 'room_state' &&
+        (m.payload as { code: string }).code === guardCode &&
+        (m.payload as { players: Array<{ ready: boolean }> }).players.length === 2 &&
+        (m.payload as { players: Array<{ ready: boolean }> }).players.every((p) => p.ready)
+    );
+    c1Tab2.ws.send(JSON.stringify({ type: 'room_start' }));
+    await c1Tab2.waitFor(
+      (m) =>
+        m.type === 'room_state' &&
+        (m.payload as { code: string; status: string }).code === guardCode &&
+        (m.payload as { status: string }).status === 'playing'
+    );
+    c2.ws.close();
+    await c1Tab2.waitFor(
+      (m) =>
+        m.type === 'room_state' &&
+        (m.payload as { code: string; players: Array<{ id: string; connected: boolean }> }).code === guardCode &&
+        (m.payload as { players: Array<{ id: string; connected: boolean }> }).players.some(
+          (p) => p.id === u2.data.user!.id && !p.connected
+        )
+    );
+    c1Tab2.messages.length = 0;
+    c1Tab2.ws.send(JSON.stringify({ type: 'room_back_lobby' }));
+    await c1Tab2.waitFor(
+      (m) =>
+        m.type === 'room_state' &&
+        (m.payload as { code: string; status: string }).code === guardCode &&
+        (m.payload as { status: string }).status === 'lobby'
+    );
+    c1Tab2.ws.send(JSON.stringify({ type: 'room_start' }));
+    const startErr = await c1Tab2.waitFor((m) => m.type === 'error');
+    assert.match(String(startErr.payload?.message ?? ''), /mất kết nối/);
+
+    c1Tab2.ws.close();
+  } finally {
+    await srv.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

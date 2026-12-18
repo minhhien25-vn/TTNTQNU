@@ -120,29 +120,40 @@ export const ProfileModal: React.FC<{
   initialProfile: UserProfile | null;
   canClose: boolean;
   onClose?: () => void;
-  onSave: (nickname: string, avatarId: number) => void;
+  onSave: (nickname: string, avatarId: number) => Promise<{ ok: boolean; error?: string }>;
   onLogout?: () => void;
 }> = ({ open, initialProfile, canClose, onClose, onSave, onLogout }) => {
   const [nickname, setNickname] = useState(initialProfile?.nickname ?? '');
   const [avatarId, setAvatarId] = useState(initialProfile?.avatarId ?? 0);
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (open) {
       setNickname(initialProfile?.nickname ?? '');
       setAvatarId(initialProfile?.avatarId ?? 0);
       setError('');
+      setSaving(false);
     }
   }, [open, initialProfile]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = nickname.trim();
     if (cleaned.length < 2) {
       setError('Vui lòng nhập biệt danh tối thiểu 2 ký tự.');
       return;
     }
-    onSave(cleaned.slice(0, 20), avatarId);
+    setSaving(true);
+    setError('');
+    try {
+      const result = await onSave(cleaned.slice(0, 20), avatarId);
+      if (!result.ok) {
+        setError(result.error || 'Không thể lưu thay đổi hồ sơ.');
+      }
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -236,8 +247,8 @@ export const ProfileModal: React.FC<{
                 Hủy
               </Button>
             )}
-            <Button type="submit" variant="primary" size="md" data-start="true">
-              {initialProfile ? 'Lưu thay đổi' : 'Vào Đấu Trường'}
+            <Button type="submit" variant="primary" size="md" disabled={saving} data-start="true">
+              {saving ? 'Đang lưu...' : initialProfile ? 'Lưu thay đổi' : 'Vào Đấu Trường'}
             </Button>
           </div>
         </div>
@@ -615,7 +626,7 @@ export const MatchResultModal: React.FC<{
         style={{ backgroundColor: 'rgba(18, 18, 20, 0.52)' }}
       >
         <div
-          className="w-full max-w-md border p-6 space-y-5 animate-screen-in"
+          className="w-full max-w-md max-h-[90dvh] overflow-y-auto border p-6 space-y-5 animate-screen-in"
           style={{
             backgroundColor: 'var(--surface)',
             borderColor: 'var(--border)',

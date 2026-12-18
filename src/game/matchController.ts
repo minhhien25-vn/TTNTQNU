@@ -101,12 +101,26 @@ export function sanitizeRoomConfig(
 }
 
 export function getMatchmakingConfigKey(gameId: GameId, config: RoomConfig): string {
-  if (gameId === 'caro') return `caro_${config.caroSize}_bo${config.bestOf}`;
-  if (gameId === 'connect4') return `connect4_${config.c4Cols}x${config.c4Rows}_bo${config.bestOf}`;
-  if (gameId === 'minesweeper') return `minesweeper_${config.msSize}_${config.msPenalty}`;
-  if (gameId === 'snake') return `snake_${config.snakeMode}`;
-  if (gameId === 'quiz') return `quiz_${config.quizCategory}`;
-  return `${gameId}_default`;
+  if (gameId === 'caro') {
+    return `caro_${config.caroSize}_w${config.caroWinLength}_b${config.caroBlockTwoEnds ? 1 : 0}_t${config.turnTimeSec}_bo${config.bestOf}`;
+  }
+  if (gameId === 'connect4') {
+    return `connect4_${config.c4Cols}x${config.c4Rows}_t${config.turnTimeSec}_bo${config.bestOf}`;
+  }
+  if (gameId === 'minesweeper') {
+    return `minesweeper_${config.msSize}_${config.msPenalty}`;
+  }
+  if (gameId === 'snake') {
+    return `snake_${config.snakeMode}_s${config.snakeTargetScore}`;
+  }
+  if (gameId === 'quiz') {
+    return `quiz_${config.quizCategory}_t${config.quizTimePerQ}`;
+  }
+  return `${gameId}_${config.typingLang}`;
+}
+
+export function getTypingWinReason(state: TypingRaceState): string {
+  return `Hoàn thành ${state.totalStages} câu đầu tiên`;
 }
 
 export function getMinesweeperWinReason(state: MinesweeperGameState, winnerId: string | null): string {
@@ -186,6 +200,7 @@ export interface ActionOutcome {
   changed: boolean;
   shouldBroadcast: boolean;
   triggerBotTurn: boolean;
+  resyncSender?: boolean;
   roundEnd?: { winnerId: string | null; reason: string };
 }
 
@@ -254,6 +269,7 @@ export function applyPlayerGameAction(
     if (!player.isBot && typeof action.typed !== 'string') {
       return { nextState: gameState, changed: false, shouldBroadcast: false, triggerBotTurn: false };
     }
+    const ts = gameState as TypingRaceState;
     const progressIndex = Number(action.progressIndex ?? 0);
     const totalKeystrokes = Number(action.totalKeystrokes ?? progressIndex);
     const errorCount = Number(action.errorCount ?? 0);
@@ -262,15 +278,51 @@ export function applyPlayerGameAction(
       typeof action.stageIndex === 'number' && Number.isInteger(action.stageIndex)
         ? action.stageIndex
         : undefined;
+    const seq =
+      typeof action.seq === 'number' && Number.isInteger(action.seq) && action.seq >= 0
+        ? action.seq
+        : undefined;
+    const prevPlayer = ts.players[player.id];
+    const stageMismatched =
+      !player.isBot &&
+      prevPlayer &&
+      stageIndex !== undefined &&
+      stageIndex !== prevPlayer.stageIndex;
+    if (stageMismatched) {
+      if (seq !== undefined && seq > (prevPlayer.lastSeq ?? 0)) {
+        const ackedState: TypingRaceState = {
+          ...ts,
+          players: {
+            ...ts.players,
+            [player.id]: { ...prevPlayer, lastSeq: seq },
+          },
+        };
+        return {
+          nextState: ackedState,
+          changed: true,
+          shouldBroadcast: false,
+          triggerBotTurn: false,
+          resyncSender: true,
+        };
+      }
+      return {
+        nextState: gameState,
+        changed: false,
+        shouldBroadcast: false,
+        triggerBotTurn: false,
+        resyncSender: true,
+      };
+    }
     const next = applyTypingProgress(
-      gameState as TypingRaceState,
+      ts,
       player.id,
       progressIndex,
       totalKeystrokes,
       errorCount,
       now,
       typedText,
-      stageIndex
+      stageIndex,
+      seq
     );
     if (next.winnerId) {
       return {
@@ -278,10 +330,27 @@ export function applyPlayerGameAction(
         changed: true,
         shouldBroadcast: false,
         triggerBotTurn: false,
-        roundEnd: { winnerId: next.winnerId, reason: `Hoàn thành ${next.totalStages} câu đầu tiên` },
+        roundEnd: { winnerId: next.winnerId, reason: getTypingWinReason(next) },
       };
     }
-    return { nextState: next, changed: next !== gameState, shouldBroadcast: next !== gameState, triggerBotTurn: false };
+    const changed = next !== gameState;
+    // Also resync the sender if the server clamped progress so the client can reconcile stageIndex cleanly
+    const sentStageComplete =
+      !player.isBot &&
+      stageIndex !== undefined &&
+      typeof typedText === 'string' &&
+      ts.passages[stageIndex] &&
+      typedText.startsWith(ts.passages[stageIndex].text);
+    const nextPlayer = next.players[player.id];
+    const clampedBehindClient =
+      Boolean(sentStageComplete) && nextPlayer && nextPlayer.stageIndex <= stageIndex!;
+    return {
+      nextState: next,
+      changed,
+      shouldBroadcast: changed,
+      triggerBotTurn: false,
+      resyncSender: clampedBehindClient || undefined,
+    };
   }
 
   if (gameId === 'minesweeper') {

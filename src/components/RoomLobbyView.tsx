@@ -73,8 +73,33 @@ export const RoomLobbyView: React.FC<{
     inviteTimersRef.current.set(userId, t);
   };
 
-  const copyText = (text: string, kind: 'code' | 'link') => {
-    navigator.clipboard?.writeText(text).catch(() => {});
+  const copyText = async (text: string, kind: 'code' | 'link') => {
+    let copied = false;
+    if (window.isSecureContext && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      } catch {
+        copied = false;
+      }
+    }
+    if (!copied) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        ta.style.top = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        copied = false;
+      }
+    }
+    if (!copied) return;
     setCopiedType(kind);
     if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     copyTimerRef.current = setTimeout(() => {

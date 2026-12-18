@@ -179,12 +179,18 @@ function evaluateC4Board(board: C4Cell[], cols: number, rows: number, aiMark: C4
   const oppMark: C4Cell = aiMark === 1 ? 2 : 1;
   let score = 0;
 
-  // Center column preference
-  const centerCol = Math.floor(cols / 2);
+  // Symmetric center column preference (single center on odd width, dual centers on even width)
+  const mid = Math.floor(cols / 2);
+  const centerCols = cols % 2 === 0 ? [mid - 1, mid] : [mid];
+  const centerBonus = cols % 2 === 0 ? 4 : 6;
+  const centerPenalty = cols % 2 === 0 ? 3 : 5;
   for (let r = 0; r < rows; r++) {
-    const cell = board[r * cols + centerCol];
-    if (cell === aiMark) score += 6;
-    else if (cell === oppMark) score -= 5;
+    const rowOff = r * cols;
+    for (const cc of centerCols) {
+      const cell = board[rowOff + cc];
+      if (cell === aiMark) score += centerBonus;
+      else if (cell === oppMark) score -= centerPenalty;
+    }
   }
 
   // Horizontal (zero-allocation scalar window scoring)

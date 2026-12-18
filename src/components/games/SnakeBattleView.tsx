@@ -111,9 +111,17 @@ export const SnakeBattleView: React.FC<{
     }
   }, [state]);
 
-  // Countdown tick indicator (synchronized with server clock offset)
+  // Countdown tick indicator (synchronized with server clock offset; stops once match begins)
   useEffect(() => {
     lastBeepRef.current = -1;
+    const initialRem = Math.ceil(
+      (stateRef.current.countdownEnd - (Date.now() + clockOffsetRef.current)) / 1000
+    );
+    setCountdownLabel(initialRem);
+    if (initialRem <= 0) {
+      lastBeepRef.current = 0;
+      return;
+    }
     const id = setInterval(() => {
       const rem = Math.ceil(
         (stateRef.current.countdownEnd - (Date.now() + clockOffsetRef.current)) / 1000
@@ -125,10 +133,11 @@ export const SnakeBattleView: React.FC<{
       } else if (rem <= 0 && lastBeepRef.current !== 0) {
         lastBeepRef.current = 0;
         soundEngine.playCountdownTick(true);
+        clearInterval(id);
       }
     }, 90);
     return () => clearInterval(id);
-  }, [room.roundNumber]);
+  }, [room.code, room.roundNumber]);
 
   const sendDir = (dir: SnakeDir) => {
     onAction({ dir });

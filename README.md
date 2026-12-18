@@ -24,6 +24,6 @@ Mở trình duyệt tại `http://localhost:3000` (có thể đổi cổng bằn
 
 * `npm run build` — Build frontend production ra thư mục `dist/`
 * `NODE_ENV=production npm start` — Chạy bản production phục vụ `dist/` (PowerShell: `$env:NODE_ENV="production"; npm start`)
-* `npm test` — Chạy unit test cho 6 game engine
+* `npm test` — Chạy unit & integration test cho 6 game engine và server
 * `npm run lint` — Kiểm tra kiểu TypeScript (`tsc --noEmit`)
 * `npm run clean` — Xóa thư mục `dist/`

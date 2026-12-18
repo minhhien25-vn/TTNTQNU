@@ -1,9 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  getStageBaseOffset,
-  type TypingPassage,
-  type TypingRaceState,
-} from '../../game/typing';
+import React, { useEffect, useRef, useState } from 'react';
+import { getStageBaseOffset, type TypingRaceState } from '../../game/typing';
 import { PLAYER_PALETTE, type RoomSnapshot, type UserProfile } from '../../game/types';
 import { GeometricAvatar, PlayerShapeMarker } from '../SvgIcons';
 import { PaperCard } from '../UIPrimitives';
@@ -18,18 +14,7 @@ export const TypingRaceView: React.FC<{
   const state = room.gameState as TypingRaceState;
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  const passages: TypingPassage[] = useMemo(() => {
-    if (state.passages && state.passages.length > 0) return state.passages;
-    return [
-      {
-        kind: state.passageKind,
-        lines: state.lines,
-        text: state.text,
-        author: state.author,
-      },
-    ];
-  }, [state.passages, state.passageKind, state.lines, state.text, state.author]);
-
+  const passages = state.passages;
   const totalStages = passages.length;
   const myStats = state.players[me.id];
 
@@ -39,6 +24,8 @@ export const TypingRaceView: React.FC<{
   const [errorCount, setErrorCount] = useState(0);
   const [shakeError, setShakeError] = useState(false);
   const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const seqRef = useRef(0);
+  const pendingStageSeqRef = useRef<number | null>(null);
   const [now, setNow] = useState(() => Date.now() + clockOffsetMs);
   const lastCountdownBeepRef = useRef<number>(-1);
 
@@ -55,23 +42,51 @@ export const TypingRaceView: React.FC<{
     setTyped('');
     setTotalKeystrokes(myStats?.totalKeystrokes ?? 0);
     setErrorCount(myStats?.errorCount ?? 0);
+    seqRef.current = myStats?.lastSeq ?? 0;
+    pendingStageSeqRef.current = null;
     lastCountdownBeepRef.current = -1;
     inputRef.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [room.roundNumber, state.text]);
 
-  // If reconnected mid-match and server is ahead of local stage, sync forward cleanly
+  // Reconcile local stage with server: advance if server is ahead, or roll back if server rejected/clamped
   useEffect(() => {
-    if (myStats && myStats.stageIndex > stageIdx) {
+    if (!myStats) return;
+    if (myStats.stageIndex > stageIdx) {
+      pendingStageSeqRef.current = null;
       setStageIdx(myStats.stageIndex);
       setTyped('');
       setTotalKeystrokes((prev) => Math.max(prev, myStats.totalKeystrokes));
       setErrorCount((prev) => Math.max(prev, myStats.errorCount));
+      return;
     }
-  }, [myStats, stageIdx]);
+    if (myStats.stageIndex === stageIdx) {
+      pendingStageSeqRef.current = null;
+      return;
+    }
+    const serverSeq = myStats.lastSeq ?? 0;
+    const pendingSeq = pendingStageSeqRef.current;
+    if (pendingSeq === null || serverSeq >= pendingSeq) {
+      pendingStageSeqRef.current = null;
+      const clampedStage = Math.min(myStats.stageIndex, Math.max(0, totalStages - 1));
+      const base = getStageBaseOffset(passages, clampedStage);
+      const syncedLen = Math.max(0, myStats.progressIndex - base);
+      setStageIdx(myStats.stageIndex);
+      setTyped(passages[clampedStage].text.slice(0, syncedLen));
+      setTotalKeystrokes((prev) => Math.max(prev, myStats.totalKeystrokes));
+      setErrorCount((prev) => Math.max(prev, myStats.errorCount));
+    }
+  }, [myStats, stageIdx, passages, totalStages]);
 
-  // Countdown tick (synchronized with server clock offset)
+  // Countdown tick (synchronized with server clock offset; stops once countdown ends)
   useEffect(() => {
+    const initialNow = Date.now() + clockOffsetMs;
+    setNow(initialNow);
+    const initialRem = Math.ceil((state.countdownEnd - initialNow) / 1000);
+    if (initialRem <= 0) {
+      lastCountdownBeepRef.current = 0;
+      return;
+    }
     const id = setInterval(() => {
       const t = Date.now() + clockOffsetMs;
       setNow(t);
@@ -82,6 +97,7 @@ export const TypingRaceView: React.FC<{
       } else if (rem <= 0 && lastCountdownBeepRef.current !== 0) {
         lastCountdownBeepRef.current = 0;
         soundEngine.playCountdownTick(true);
+        clearInterval(id);
       }
     }, 80);
     return () => clearInterval(id);
@@ -175,8 +191,15 @@ export const TypingRaceView: React.FC<{
     setTotalKeystrokes(nextTotal);
     setErrorCount(nextErrors);
 
+    const nextSeq = seqRef.current + 1;
+    seqRef.current = nextSeq;
+    if (completedStage) {
+      pendingStageSeqRef.current = nextSeq;
+    }
+
     onAction({
       stageIndex: stageIdx,
+      seq: nextSeq,
       progressIndex: stageBaseOffset + nextPrefix,
       typed: nextVal.slice(0, currentTarget.length + 12),
       totalKeystrokes: nextTotal,
@@ -218,7 +241,7 @@ export const TypingRaceView: React.FC<{
         {isCurrent && isStarted && (
           <span
             aria-hidden="true"
-            className="inline-block w-[2px] h-[1.15em] align-middle -ml-[1px] mr-[1px] animate-caret"
+            className="absolute -left-[1px] top-[0.08em] bottom-[0.08em] w-[2px] pointer-events-none animate-caret"
             style={{ backgroundColor: 'var(--text)' }}
           />
         )}
@@ -346,7 +369,7 @@ export const TypingRaceView: React.FC<{
           </div>
         )}
 
-        {/* Stage progress indicator (1/5 -> 5/5) */}
+        {/* Stage progress indicator (1/3 -> 3/3) */}
         <div className="flex items-center justify-between gap-3 mb-4 pb-3 border-b" style={{ borderColor: 'var(--border)' }}>
           <span className="font-mono-num text-xs font-semibold" style={{ color: 'var(--text)' }}>
             {allCompleted

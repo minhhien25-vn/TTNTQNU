@@ -9,6 +9,7 @@ import {
   getMinesweeperWinReason,
   getQuizWinReason,
   getSnakeWinReason,
+  getTypingWinReason,
   isValidGameId,
   sanitizeRoomConfig,
 } from '../src/game/matchController.ts';
@@ -93,8 +94,6 @@ interface ServerRoom {
   nextRoundTimer: ReturnType<typeof setTimeout> | null;
   quizBotQuestionIdx: number;
   lastTickAt: number;
-  seenTypingTexts: Set<string>;
-  seenQuizKeys: Set<string>;
 }
 
 interface MatchmakingTicket {
@@ -127,7 +126,10 @@ export class RoomManager {
   private readonly reactionLimiter = new SlidingWindowRateLimiter(4, 5_000);
   private readonly createRoomLimiter = new SlidingWindowRateLimiter(12, 60_000);
   private readonly inviteLimiter = new SlidingWindowRateLimiter(10, 30_000);
+  private readonly lobbyActionLimiter = new SlidingWindowRateLimiter(25, 5_000);
   private readonly actionLimiter = new SlidingWindowRateLimiter(45, 1_000);
+  private readonly seenTypingByUser = new Map<string, Set<string>>();
+  private readonly seenQuizByUser = new Map<string, Set<string>>();
   private matchmakingInterval: ReturnType<typeof setInterval> | null = null;
 
   constructor(authStore: AuthStore, opts: RoomManagerOptions = {}) {
@@ -159,7 +161,42 @@ export class RoomManager {
     this.reactionLimiter.prune();
     this.createRoomLimiter.prune();
     this.inviteLimiter.prune();
+    this.lobbyActionLimiter.prune();
     this.actionLimiter.prune();
+  }
+
+  private collectMergedSeen(
+    store: Map<string, Set<string>>,
+    players: RoomPlayer[]
+  ): Set<string> {
+    const merged = new Set<string>();
+    for (const p of players) {
+      if (p.isBot) continue;
+      const seen = store.get(p.id);
+      if (!seen) continue;
+      for (const item of seen) merged.add(item);
+    }
+    return merged;
+  }
+
+  private recordSeenForHumans(
+    store: Map<string, Set<string>>,
+    players: RoomPlayer[],
+    keys: readonly string[],
+    poolSize: number
+  ): void {
+    for (const p of players) {
+      if (p.isBot) continue;
+      let seen = store.get(p.id);
+      if (!seen) {
+        seen = new Set<string>();
+        store.set(p.id, seen);
+      }
+      if (seen.size + keys.length > poolSize) {
+        seen.clear();
+      }
+      for (const k of keys) seen.add(k);
+    }
   }
 
   public getRoomCount(): number {
@@ -318,8 +355,11 @@ export class RoomManager {
 
     return {
       ...ms,
+      seed: revealAll ? ms.seed : '',
+      safeStartIdx: revealAll ? ms.safeStartIdx : -1,
       map: {
         ...ms.map,
+        safeStartIdx: revealAll ? ms.map.safeStartIdx : -1,
         mineMask: visibleMines,
         adjacent: visibleAdjacent,
       },
@@ -471,8 +511,6 @@ export class RoomManager {
       nextRoundTimer: null,
       quizBotQuestionIdx: -1,
       lastTickAt: Date.now(),
-      seenTypingTexts: new Set(),
-      seenQuizKeys: new Set(),
     };
 
     this.rooms.set(code, room);
@@ -502,7 +540,12 @@ export class RoomManager {
     return true;
   }
 
-  private finalizeRound(room: ServerRoom, winnerId: string | null, reason: string): void {
+  private finalizeRound(
+    room: ServerRoom,
+    winnerId: string | null,
+    reason: string,
+    forceSeriesEnd = false
+  ): void {
     this.clearRoomTimers(room);
 
     if (!room.players.some((p) => !p.isBot)) {
@@ -517,7 +560,7 @@ export class RoomManager {
 
     const neededWins = Math.ceil(room.config.bestOf / 2);
     const seriesWinner = room.players.find((p) => p.seriesWins >= neededWins) ?? null;
-    const isSeriesOver = room.config.bestOf === 1 || seriesWinner !== null;
+    const isSeriesOver = forceSeriesEnd || room.config.bestOf === 1 || seriesWinner !== null;
 
     const rankings = buildMatchRankings(room.gameId, room.players, room.gameState, winnerId);
     const winnerObj = winnerId ? room.players.find((p) => p.id === winnerId) : null;
@@ -548,6 +591,39 @@ export class RoomManager {
     }
   }
 
+  private concludeSeriesWalkover(room: ServerRoom, winnerId: string | null, reason: string): void {
+    this.clearRoomTimers(room);
+    if (!room.players.some((p) => !p.isBot)) {
+      this.cleanupRoomIfEmpty(room);
+      return;
+    }
+    const rankings = buildMatchRankings(room.gameId, room.players, room.gameState, winnerId);
+    const winnerObj = winnerId ? room.players.find((p) => p.id === winnerId) : null;
+    room.result = {
+      winnerId,
+      winnerName: winnerObj?.nickname ?? null,
+      reason,
+      isSeriesOver: true,
+      seriesWinnerId: winnerId,
+      rankings,
+    };
+    room.status = 'match_end';
+    for (const p of room.players) {
+      p.rematchVoted = p.isBot;
+    }
+    this.broadcastRoom(room);
+    this.broadcastUsersDirectory();
+  }
+
+  private sendRoomSnapshotToPlayer(room: ServerRoom, playerId: string): void {
+    const session = this.clientsByPlayerId.get(playerId);
+    if (!session) return;
+    sendJson(session.ws, {
+      type: 'room_state',
+      payload: this.buildRoomSnapshot(room, playerId),
+    });
+  }
+
   private startRound(room: ServerRoom): void {
     this.clearRoomTimers(room);
     room.status = 'playing';
@@ -556,6 +632,14 @@ export class RoomManager {
     room.quizBotQuestionIdx = -1;
     const now = Date.now();
     const seed = `${room.code}_${room.roundNumber}_${now}`;
+    const seenTypingTexts =
+      room.gameId === 'typing'
+        ? this.collectMergedSeen(this.seenTypingByUser, room.players)
+        : undefined;
+    const seenQuizKeys =
+      room.gameId === 'quiz'
+        ? this.collectMergedSeen(this.seenQuizByUser, room.players)
+        : undefined;
     room.gameState = createInitialGameState(
       room.gameId,
       room.config,
@@ -564,25 +648,24 @@ export class RoomManager {
       room.roundNumber,
       now,
       {
-        seenTypingTexts: room.seenTypingTexts,
-        seenQuizKeys: room.seenQuizKeys,
+        seenTypingTexts,
+        seenQuizKeys,
       }
     );
     if (room.gameId === 'typing') {
       const ts = room.gameState as TypingRaceState;
-      if (room.seenTypingTexts.size + ts.passages.length > EN_PASSAGES.length) {
-        room.seenTypingTexts.clear();
-      }
-      for (const p of ts.passages) room.seenTypingTexts.add(p.text);
+      this.recordSeenForHumans(
+        this.seenTypingByUser,
+        room.players,
+        ts.passages.map((p) => p.text),
+        EN_PASSAGES.length
+      );
     } else if (room.gameId === 'quiz') {
       const qs = room.gameState as QuizBattleState;
       const fixedKeys = qs.questions
         .filter((q) => q.category !== 'math')
         .map((q) => getQuizQuestionKey(q));
-      if (room.seenQuizKeys.size + fixedKeys.length > QUIZ_FIXED_POOL_SIZE) {
-        room.seenQuizKeys.clear();
-      }
-      for (const key of fixedKeys) room.seenQuizKeys.add(key);
+      this.recordSeenForHumans(this.seenQuizByUser, room.players, fixedKeys, QUIZ_FIXED_POOL_SIZE);
     }
     room.lastTickAt = now;
     this.broadcastRoom(room);
@@ -611,7 +694,7 @@ export class RoomManager {
         }
         room.gameState = st;
         if (st.winnerId) {
-          this.finalizeRound(room, st.winnerId, 'Hoàn thành đoạn văn nhanh nhất');
+          this.finalizeRound(room, st.winnerId, getTypingWinReason(st));
           return;
         }
         if (changed) this.broadcastRoom(room);
@@ -818,7 +901,12 @@ export class RoomManager {
       action,
       Date.now()
     );
-    if (!outcome.changed) return;
+    if (!outcome.changed) {
+      if (outcome.resyncSender && !fromBot) {
+        this.sendRoomSnapshotToPlayer(room, playerId);
+      }
+      return;
+    }
 
     room.gameState = outcome.nextState;
     if (outcome.roundEnd) {
@@ -827,6 +915,8 @@ export class RoomManager {
     }
     if (outcome.shouldBroadcast) {
       this.broadcastRoom(room);
+    } else if (outcome.resyncSender && !fromBot) {
+      this.sendRoomSnapshotToPlayer(room, playerId);
     }
     if (outcome.triggerBotTurn) {
       this.maybeScheduleBotTurn(room);
@@ -925,15 +1015,15 @@ export class RoomManager {
     }
   }
 
-  private handleMultiplayerVoluntaryLeave(room: ServerRoom, playerId: string): void {
-    if (!room.gameState) return;
+  private handleMultiplayerVoluntaryLeave(room: ServerRoom, playerId: string): boolean {
+    if (!room.gameState) return false;
     if (!room.players.some((p) => !p.isBot)) {
       this.cleanupRoomIfEmpty(room);
-      return;
+      return true;
     }
     if (room.players.length === 1) {
-      this.finalizeRound(room, room.players[0].id, 'Đối thủ đã rời khỏi trận đấu');
-      return;
+      this.finalizeRound(room, room.players[0].id, 'Đối thủ đã rời khỏi trận đấu', true);
+      return true;
     }
 
     if (room.gameId === 'snake') {
@@ -947,12 +1037,14 @@ export class RoomManager {
         const alive = Object.values(nextSnakes).filter((x) => x.alive);
         room.gameState = { ...st, snakes: nextSnakes };
         if (alive.length === 1) {
-          this.finalizeRound(room, alive[0].playerId, 'Sinh tồn cuối cùng trên đấu trường');
+          this.finalizeRound(room, alive[0].playerId, 'Sinh tồn cuối cùng trên đấu trường', true);
+          return true;
         } else if (alive.length === 0) {
-          this.finalizeRound(room, null, 'Trận đấu kết thúc');
+          this.finalizeRound(room, null, 'Trận đấu kết thúc', true);
+          return true;
         }
       }
-      return;
+      return false;
     }
 
     if (room.gameId === 'quiz') {
@@ -966,25 +1058,25 @@ export class RoomManager {
         const alive = Object.values(nextPlayers).filter((x) => x.alive);
         let nextState: QuizBattleState = { ...st, players: nextPlayers };
         if (alive.length === 1) {
-          this.finalizeRound(room, alive[0].playerId, 'Đối thủ đã rời khỏi trận đấu');
-          return;
+          this.finalizeRound(room, alive[0].playerId, 'Đối thủ đã rời khỏi trận đấu', true);
+          return true;
         }
         if (alive.length === 0) {
-          this.finalizeRound(room, null, 'Trận đấu kết thúc');
-          return;
+          this.finalizeRound(room, null, 'Trận đấu kết thúc', true);
+          return true;
         }
         if (nextState.phase === 'question' && alive.every((x) => x.lastAnswerIndex !== null)) {
           nextState = resolveQuizRound(nextState, Date.now());
           room.gameState = nextState;
           if (nextState.phase === 'finished') {
-            this.finalizeRound(room, nextState.winnerId, getQuizWinReason(nextState.winnerId));
-            return;
+            this.finalizeRound(room, nextState.winnerId, getQuizWinReason(nextState.winnerId), true);
+            return true;
           }
         } else {
           room.gameState = nextState;
         }
       }
-      return;
+      return false;
     }
 
     if (room.gameId === 'minesweeper') {
@@ -998,10 +1090,11 @@ export class RoomManager {
         room.gameState = { ...st, players: nextPlayers };
         const alive = Object.values(nextPlayers).filter((x) => !x.eliminated);
         if (alive.length === 1) {
-          this.finalizeRound(room, alive[0].playerId, 'Đối thủ đã rời khỏi trận đấu');
+          this.finalizeRound(room, alive[0].playerId, 'Đối thủ đã rời khỏi trận đấu', true);
+          return true;
         }
       }
-      return;
+      return false;
     }
 
     if (room.gameId === 'typing') {
@@ -1017,6 +1110,7 @@ export class RoomManager {
         };
       }
     }
+    return false;
   }
 
   private leaveCurrentRoom(session: ClientSession, voluntary: boolean): void {
@@ -1040,19 +1134,27 @@ export class RoomManager {
 
       this.transferHostIfNeeded(room);
 
+      let alreadyHandledBroadcast = false;
       if (voluntary && room.status === 'playing') {
         const catalog = GAME_CATALOG.find((g) => g.id === room.gameId);
         if (catalog?.is1v1) {
           const remaining = room.players[0];
           if (remaining) {
-            this.finalizeRound(room, remaining.id, 'Đối thủ đã rời khỏi trận đấu');
+            this.finalizeRound(room, remaining.id, 'Đối thủ đã rời khỏi trận đấu', true);
+            alreadyHandledBroadcast = true;
           }
         } else {
-          this.handleMultiplayerVoluntaryLeave(room, session.playerId);
+          alreadyHandledBroadcast = this.handleMultiplayerVoluntaryLeave(room, session.playerId);
         }
+      } else if (voluntary && room.status === 'round_end' && room.players.length < 2) {
+        const remaining = room.players[0] ?? null;
+        this.concludeSeriesWalkover(room, remaining?.id ?? null, 'Đối thủ đã rời khỏi trận đấu');
+        alreadyHandledBroadcast = true;
       }
 
-      this.broadcastRoom(room);
+      if (!alreadyHandledBroadcast) {
+        this.broadcastRoom(room);
+      }
       this.cleanupRoomIfEmpty(room);
       this.broadcastOnlineStats();
       return;
@@ -1076,7 +1178,7 @@ export class RoomManager {
       const catalog = GAME_CATALOG.find((g) => g.id === room.gameId);
       if (room.status === 'playing' && catalog?.is1v1) {
         const opp = room.players.find((x) => x.id !== p.id);
-        this.finalizeRound(room, opp?.id ?? null, `${p.nickname} mất kết nối quá 20 giây`);
+        this.finalizeRound(room, opp?.id ?? null, `${p.nickname} mất kết nối quá 20 giây`, true);
       } else if (room.status === 'playing') {
         if (!room.aiTakeoverOriginals.has(p.id)) {
           room.aiTakeoverOriginals.set(p.id, {
@@ -1101,9 +1203,20 @@ export class RoomManager {
         this.broadcastRoom(room);
         this.broadcastOnlineStats();
       } else {
+        const disconnectedName = p.nickname;
         room.players = room.players.filter((x) => x.id !== p.id);
         room.aiTakeoverOriginals.delete(p.id);
         this.transferHostIfNeeded(room);
+        if (room.status === 'round_end' && room.players.length < 2) {
+          const remaining = room.players[0] ?? null;
+          this.concludeSeriesWalkover(
+            room,
+            remaining?.id ?? null,
+            `${disconnectedName} mất kết nối quá 20 giây`
+          );
+          this.cleanupRoomIfEmpty(room);
+          return;
+        }
         this.broadcastRoom(room);
         this.cleanupRoomIfEmpty(room);
       }
@@ -1264,6 +1377,10 @@ export class RoomManager {
     }
 
     if (msg.type === 'room_join') {
+      if (!this.lobbyActionLimiter.allow(session.playerId)) {
+        sendJson(ws, { type: 'error', payload: { message: 'Bạn thao tác quá nhanh. Hãy thử lại sau ít giây.' } });
+        return;
+      }
       const code = normalizeRoomCode(String(msg.payload?.code || ''));
       const room = this.rooms.get(code);
       if (!room) {
@@ -1337,6 +1454,7 @@ export class RoomManager {
     if (!room) return;
 
     if (msg.type === 'room_update_config' && room.hostId === session.playerId && room.status === 'lobby') {
+      if (!this.lobbyActionLimiter.allow(session.playerId)) return;
       const patch = (msg.payload?.config ?? {}) as Partial<RoomConfig>;
       room.config = sanitizeRoomConfig(room.gameId, room.config, patch, room.players.length);
       this.broadcastRoom(room);
@@ -1344,6 +1462,7 @@ export class RoomManager {
     }
 
     if (msg.type === 'room_add_bot' && room.hostId === session.playerId && room.status === 'lobby') {
+      if (!this.lobbyActionLimiter.allow(session.playerId)) return;
       const rawDiff = msg.payload?.difficulty;
       if (rawDiff !== undefined && rawDiff !== 'easy' && rawDiff !== 'medium' && rawDiff !== 'hard') {
         sendJson(ws, { type: 'error', payload: { message: 'Độ khó Bot không hợp lệ.' } });
@@ -1357,6 +1476,7 @@ export class RoomManager {
     }
 
     if (msg.type === 'room_kick' && room.hostId === session.playerId && room.status === 'lobby') {
+      if (!this.lobbyActionLimiter.allow(session.playerId)) return;
       const targetId = String(msg.payload?.playerId || '');
       if (targetId === room.hostId) return;
       const target = room.players.find((p) => p.id === targetId);
@@ -1375,6 +1495,7 @@ export class RoomManager {
     }
 
     if (msg.type === 'room_toggle_ready' && room.status === 'lobby') {
+      if (!this.lobbyActionLimiter.allow(session.playerId)) return;
       const p = room.players.find((x) => x.id === session.playerId);
       if (p) {
         p.ready = !p.ready;
@@ -1384,9 +1505,15 @@ export class RoomManager {
     }
 
     if (msg.type === 'room_start' && room.hostId === session.playerId && room.status === 'lobby') {
+      if (!this.lobbyActionLimiter.allow(session.playerId)) return;
+      const allConnected = room.players.every((p) => p.isBot || p.connected);
       const allReady = room.players.every((p) => p.isBot || p.id === room.hostId || p.ready);
       if (room.players.length < 2) {
         sendJson(ws, { type: 'error', payload: { message: 'Cần tối thiểu 2 người chơi (hoặc thêm Bot) để bắt đầu.' } });
+        return;
+      }
+      if (!allConnected) {
+        sendJson(ws, { type: 'error', payload: { message: 'Đang chờ người chơi mất kết nối quay lại phòng.' } });
         return;
       }
       if (!allReady) {
@@ -1403,6 +1530,7 @@ export class RoomManager {
     }
 
     if (msg.type === 'room_rematch_vote' && (room.status === 'match_end' || room.status === 'round_end')) {
+      if (!this.lobbyActionLimiter.allow(session.playerId)) return;
       const p = room.players.find((x) => x.id === session.playerId && !x.isBot);
       if (p) {
         p.rematchVoted = true;
@@ -1440,6 +1568,7 @@ export class RoomManager {
     }
 
     if (msg.type === 'room_back_lobby' && room.hostId === session.playerId) {
+      if (!this.lobbyActionLimiter.allow(session.playerId)) return;
       this.clearRoomTimers(room);
       this.purgeAiTakeoverSlots(room);
       room.status = 'lobby';

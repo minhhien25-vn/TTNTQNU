@@ -32,6 +32,7 @@ export const CaroBoard: React.FC<{
 
   useEffect(() => {
     setZoom(1);
+    prevMoveRef.current = state.lastMove;
   }, [state.size, room.roundNumber]);
 
   const p0 = room.players.find((p) => p.slotIndex === 0);
@@ -201,14 +202,10 @@ export const CaroBoard: React.FC<{
                   disabled={!playable}
                   onClick={() => handleCellClick(idx)}
                   aria-label={`Hàng ${r + 1} cột ${c + 1}, ${labelMark}`}
-                  className="relative flex items-center justify-center border-[0.5px] transition-colors cursor-pointer disabled:cursor-default focus-visible:z-10"
+                  className={`relative flex items-center justify-center border-[0.5px] transition-colors cursor-pointer disabled:cursor-default focus-visible:z-10 ${playable ? 'hover:bg-[var(--accent-soft)]' : ''}`}
                   style={{
                     borderColor: 'var(--border)',
-                    backgroundColor: isWinningCell
-                      ? 'var(--accent-soft)'
-                      : playable
-                        ? 'transparent'
-                        : 'transparent',
+                    backgroundColor: isWinningCell ? 'var(--accent-soft)' : undefined,
                   }}
                 >
                   {isLast && (

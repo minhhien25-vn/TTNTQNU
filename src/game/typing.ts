@@ -1,15 +1,14 @@
 import { createRng, shuffleSeeded } from './rng.ts';
 import type { AIDifficulty } from './types.ts';
 
-export type TypingPassageKind = 'poem' | 'quote' | 'prose';
+export type TypingPassageKind = 'quote';
 
 export const TYPING_QUOTES_PER_MATCH = 3;
 
 export interface TypingPassage {
   kind: TypingPassageKind;
-  lines?: string[];
   text: string;
-  author?: string;
+  author: string;
   original?: string;
   vi?: string;
 }
@@ -320,6 +319,7 @@ export interface TypingPlayerState {
   accuracy: number;
   finished: boolean;
   finishTimeMs: number | null;
+  lastSeq?: number;
   // Internal bot state
   botAccumChars?: number;
   botPauseMs?: number;
@@ -329,9 +329,6 @@ export interface TypingRaceState {
   lang: 'en';
   passages: TypingPassage[];
   totalStages: number;
-  passageKind: TypingPassageKind;
-  lines?: string[];
-  author?: string;
   text: string;
   countdownEnd: number;
   startedAt: number | null;
@@ -358,10 +355,6 @@ export function selectPassages(
   }
   const seen = shuffled.filter((p) => excludeTexts.has(p.text));
   return [...unseen, ...seen].slice(0, targetCount);
-}
-
-export function selectPassage(lang: 'en', seed: string | number): TypingPassage {
-  return selectPassages(lang, seed, 1)[0];
 }
 
 export function getStageBaseOffset(passages: readonly TypingPassage[], stageIndex: number): number {
@@ -403,7 +396,6 @@ export function createTypingRaceState(
   excludeTexts?: ReadonlySet<string>
 ): TypingRaceState {
   const passages = selectPassages(lang, seed, quoteCount, excludeTexts);
-  const first = passages[0];
   const fullText = passages.map((p) => p.text).join('');
   const players: Record<string, TypingPlayerState> = {};
   for (const p of playerIds) {
@@ -418,6 +410,7 @@ export function createTypingRaceState(
       accuracy: 100,
       finished: false,
       finishTimeMs: null,
+      lastSeq: 0,
       botAccumChars: 0,
       botPauseMs: 0,
     };
@@ -426,9 +419,6 @@ export function createTypingRaceState(
     lang,
     passages,
     totalStages: passages.length,
-    passageKind: first.kind,
-    lines: first.lines,
-    author: first.author,
     text: fullText,
     countdownEnd: now + 3000,
     startedAt: null,
@@ -455,7 +445,8 @@ export function applyTypingProgress(
   errorCount: number,
   now = Date.now(),
   typedText?: string,
-  stageIndex?: number
+  stageIndex?: number,
+  seq?: number
 ): TypingRaceState {
   const player = state.players[playerId];
   if (!player || player.finished) return state;
@@ -463,9 +454,7 @@ export function applyTypingProgress(
 
   const startedAt = state.startedAt ?? state.countdownEnd;
   const elapsedMs = Math.max(250, now - startedAt);
-  const passages = state.passages && state.passages.length > 0
-    ? state.passages
-    : [{ kind: state.passageKind, text: state.text, author: state.author }];
+  const passages = state.passages;
 
   // Anti-cheat: if typedText is provided, verify prefix server-side against canonical quote(s)
   let verifiedProgress: number;
@@ -501,6 +490,10 @@ export function applyTypingProgress(
   const safeErrors = Number.isFinite(errorCount)
     ? Math.max(player.errorCount, Math.floor(errorCount))
     : player.errorCount;
+  const nextSeq =
+    typeof seq === 'number' && Number.isInteger(seq) && seq >= 0
+      ? Math.max(player.lastSeq ?? 0, seq)
+      : player.lastSeq ?? 0;
   const finished = clampedProgress >= state.text.length;
 
   const updatedPlayer: TypingPlayerState = {
@@ -513,6 +506,7 @@ export function applyTypingProgress(
     accuracy: calculateAccuracy(clampedProgress, safeKeystrokes),
     finished,
     finishTimeMs: finished ? elapsedMs : null,
+    lastSeq: nextSeq,
   };
 
   const finishOrder =

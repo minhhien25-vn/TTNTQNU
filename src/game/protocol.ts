@@ -57,7 +57,7 @@ export interface RoomInviteEvent {
 export type GameActionPayload =
   | { index: number } // caro
   | { col: number } // connect4
-  | { progressIndex?: number; typed: string; totalKeystrokes: number; errorCount: number } // typing
+  | { stageIndex?: number; seq?: number; progressIndex?: number; typed: string; totalKeystrokes: number; errorCount: number } // typing
   | { type: 'reveal' | 'flag' | 'chord'; index: number } // minesweeper
   | { optionIndex: number } // quiz
   | { dir: SnakeDir } // snake

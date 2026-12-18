@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   createCaroState,
   applyCaroMove,
@@ -29,6 +31,10 @@ import {
   submitQuizAnswer,
   calculateQuizPoints,
   advanceQuizQuestion,
+  generateQuizDeck,
+  getQuizQuestionKey,
+  resolveQuizRound,
+  FLAG_ASSET_PATHS,
 } from './quiz.ts';
 import {
   createSnakeBattleState,
@@ -655,10 +661,20 @@ test('P1 & P2 Engines: Caro gapped threat & 20x20 speed, Connect 4 TT speed, Min
   assert.equal(drawAfter.winReason, 'score_draw');
 
   // 5. Option A: sanitizeRoomConfig preserves bestOf, c4Cols/c4Rows, msSize, quizCategory
+  // and matchmaking configKey encodes all gameplay-affecting fields
   const caroBo3 = sanitizeRoomConfig('caro', getDefaultConfig('caro'), { caroSize: 20, bestOf: 3 });
   assert.equal(caroBo3.bestOf, 3);
   assert.equal(caroBo3.caroSize, 20);
-  assert.equal(getMatchmakingConfigKey('caro', caroBo3), 'caro_20_bo3');
+  assert.equal(getMatchmakingConfigKey('caro', caroBo3), 'caro_20_w5_b0_t20_bo3');
+  const caroBo3Blocked = sanitizeRoomConfig('caro', getDefaultConfig('caro'), {
+    caroSize: 20,
+    bestOf: 3,
+    caroBlockTwoEnds: true,
+  });
+  assert.notEqual(
+    getMatchmakingConfigKey('caro', caroBo3),
+    getMatchmakingConfigKey('caro', caroBo3Blocked)
+  );
 
   const c4Classic = sanitizeRoomConfig('connect4', getDefaultConfig('connect4'), {
     c4Cols: 7,
@@ -668,7 +684,11 @@ test('P1 & P2 Engines: Caro gapped threat & 20x20 speed, Connect 4 TT speed, Min
   assert.equal(c4Classic.c4Cols, 7);
   assert.equal(c4Classic.c4Rows, 6);
   assert.equal(c4Classic.bestOf, 5);
-  assert.equal(getMatchmakingConfigKey('connect4', c4Classic), 'connect4_7x6_bo5');
+  assert.equal(getMatchmakingConfigKey('connect4', c4Classic), 'connect4_7x6_t20_bo5');
+  assert.notEqual(
+    getMatchmakingConfigKey('connect4', c4Classic),
+    getMatchmakingConfigKey('connect4', { ...c4Classic, turnTimeSec: 15 })
+  );
 
   const msLarge = sanitizeRoomConfig('minesweeper', getDefaultConfig('minesweeper'), {
     msSize: 'large',
@@ -680,5 +700,86 @@ test('P1 & P2 Engines: Caro gapped threat & 20x20 speed, Connect 4 TT speed, Min
 
   const quizMath = sanitizeRoomConfig('quiz', getDefaultConfig('quiz'), { quizCategory: 'math' });
   assert.equal(quizMath.quizCategory, 'math');
-  assert.equal(getMatchmakingConfigKey('quiz', quizMath), 'quiz_math');
+  assert.equal(getMatchmakingConfigKey('quiz', quizMath), 'quiz_math_t10');
+  assert.notEqual(
+    getMatchmakingConfigKey('quiz', quizMath),
+    getMatchmakingConfigKey('quiz', { ...quizMath, quizTimePerQ: 15 })
+  );
+  assert.notEqual(
+    getMatchmakingConfigKey('snake', getDefaultConfig('snake')),
+    getMatchmakingConfigKey('snake', { ...getDefaultConfig('snake'), snakeTargetScore: 20 })
+  );
+});
+
+test('Regressions: Quiz tie-break, unique Four Great Novels keys, flag assets, Typing seq resync', () => {
+  // 1. Quiz tie-break uses totalResponseMs when points and correctCount tie
+  const qState = createQuizBattleState(
+    'math',
+    10,
+    'tie-break-seed',
+    [
+      { id: 'fast', slotIndex: 0 },
+      { id: 'slow', slotIndex: 1 },
+    ],
+    1000
+  );
+  qState.currentIndex = qState.questions.length - 1;
+  qState.players['fast'].points = 1000;
+  qState.players['fast'].correctCount = 1;
+  qState.players['fast'].totalResponseMs = 1200;
+  qState.players['slow'].points = 1000;
+  qState.players['slow'].correctCount = 1;
+  qState.players['slow'].totalResponseMs = 2400;
+  const resolved = resolveQuizRound(qState, 5000);
+  assert.equal(resolved.phase, 'finished');
+  assert.equal(resolved.winnerId, 'fast', 'Faster totalResponseMs must break points+correctCount tie');
+
+  // Exact three-way tie stays draw
+  const drawState = structuredClone(qState);
+  drawState.players['slow'].totalResponseMs = 1200;
+  assert.equal(resolveQuizRound(drawState, 5000).winnerId, null);
+
+  // 2. All 4 "Tứ đại danh tác" questions produce distinct anti-repeat keys without group
+  const knowDeck = generateQuizDeck('knowledge', 'novel-keys', 150);
+  const novelQs = knowDeck.filter((q) => q.prompt.includes('Tứ đại danh tác'));
+  assert.equal(novelQs.length >= 4, true);
+  const uniqueNovelKeys = new Set(novelQs.slice(0, 4).map((q) => getQuizQuestionKey(q)));
+  assert.equal(uniqueNovelKeys.size, 4, 'Identical-prompt questions must have distinct shuffle-bag keys');
+
+  // 3. All exported FLAG_ASSET_PATHS exist on disk and match exact 15 active flags
+  assert.equal(FLAG_ASSET_PATHS.length, 15);
+  const flagsDir = path.resolve(import.meta.dirname, '../../public/flags');
+  const diskFlags = fs.readdirSync(flagsDir).filter((f) => f.endsWith('.svg'));
+  assert.equal(diskFlags.length, 15, 'Unused flag SVGs should be removed from public/flags');
+  for (const rel of FLAG_ASSET_PATHS) {
+    assert.ok(fs.existsSync(path.join(flagsDir, path.basename(rel))), `Missing flag asset ${rel}`);
+  }
+
+  // 4. Typing Race stage mismatch acknowledges seq for resync without advancing progress
+  const tState = createTypingRaceState('en', 'resync-seq-seed', [{ id: 'p1', slotIndex: 0 }], 1000);
+  const p1: RoomPlayer = {
+    id: 'p1',
+    nickname: 'P1',
+    avatarId: 0,
+    slotIndex: 0,
+    isBot: false,
+    ready: true,
+    connected: true,
+    seriesWins: 0,
+    rematchVoted: false,
+  };
+  const mismatch = applyPlayerGameAction(
+    'typing',
+    tState,
+    [p1],
+    p1,
+    { stageIndex: 1, seq: 6, typed: 'abc', totalKeystrokes: 3, errorCount: 0 },
+    10000
+  );
+  assert.equal(mismatch.resyncSender, true);
+  assert.equal(mismatch.shouldBroadcast, false);
+  const after = mismatch.nextState as typeof tState;
+  assert.equal(after.players['p1'].stageIndex, 0);
+  assert.equal(after.players['p1'].progressIndex, 0);
+  assert.equal(after.players['p1'].lastSeq, 6);
 });

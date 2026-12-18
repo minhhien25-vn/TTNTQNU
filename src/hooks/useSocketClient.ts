@@ -35,6 +35,8 @@ export function useSocketClient(
   onAuthErrorRef.current = onAuthError;
 
   const [connected, setConnected] = useState(false);
+  const [sessionReplaced, setSessionReplaced] = useState(false);
+  const [connectNonce, setConnectNonce] = useState(0);
   const [pingMs, setPingMs] = useState<number | null>(null);
   const [clockOffsetMs, setClockOffsetMs] = useState<number>(0);
   const [onlineStats, setOnlineStats] = useState<OnlineStats>(DEFAULT_ONLINE);
@@ -63,11 +65,12 @@ export function useSocketClient(
     if (!profile || !authToken) return;
 
     let cancelled = false;
-    let authRejected = false;
+    let stopReconnect = false;
     let attempt = 0;
+    setSessionReplaced(false);
 
     const connect = () => {
-      if (cancelled || authRejected) return;
+      if (cancelled || stopReconnect) return;
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const url = `${proto}//${window.location.host}/ws`;
       const ws = new WebSocket(url);
@@ -80,6 +83,7 @@ export function useSocketClient(
         }
         attempt = 0;
         setConnected(true);
+        setSessionReplaced(false);
         const token = authTokenRef.current;
         if (token) {
           ws.send(
@@ -142,7 +146,7 @@ export function useSocketClient(
           } else if (msg.type === 'error') {
             setToastError(msg.payload.message);
           } else if (msg.type === 'auth_error') {
-            authRejected = true;
+            stopReconnect = true;
             if (msg.payload?.message) setToastError(msg.payload.message);
             setRoom(null);
             onAuthErrorRef.current?.();
@@ -155,13 +159,19 @@ export function useSocketClient(
         }
       };
 
-      ws.onclose = () => {
+      ws.onclose = (ev) => {
         setConnected(false);
         if (pingTimerRef.current) {
           clearInterval(pingTimerRef.current);
           pingTimerRef.current = null;
         }
-        if (!cancelled && !authRejected) {
+        if (ev.code === 4000) {
+          stopReconnect = true;
+          setSessionReplaced(true);
+          setToastError('Tài khoản đã được đăng nhập ở một tab hoặc thiết bị khác.');
+          return;
+        }
+        if (!cancelled && !stopReconnect) {
           const delay = Math.min(4000, 600 * Math.pow(1.6, attempt));
           attempt += 1;
           reconnectTimerRef.current = setTimeout(connect, delay);
@@ -184,7 +194,12 @@ export function useSocketClient(
         wsRef.current = null;
       }
     };
-  }, [profile?.id, authToken]);
+  }, [profile?.id, authToken, connectNonce]);
+
+  const reconnectNow = useCallback(() => {
+    setSessionReplaced(false);
+    setConnectNonce((n) => n + 1);
+  }, []);
 
   // Auto-clear toast errors
   useEffect(() => {
@@ -295,6 +310,8 @@ export function useSocketClient(
 
   return {
     connected,
+    sessionReplaced,
+    reconnectNow,
     pingMs,
     clockOffsetMs,
     onlineStats,

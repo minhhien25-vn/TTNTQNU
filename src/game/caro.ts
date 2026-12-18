@@ -201,12 +201,14 @@ function scoreContiguousRun(
 function scoreGappedRun(
   combinedLen: number,
   outerOpenEnds: number,
-  winLength: number
+  winLength: number,
+  blockTwoEnds: boolean
 ): number {
   if (winLength < 4) return 0;
   // A single empty gap inside a line of length >= winLength - 1 (e.g., XX_XX or X_XXX)
-  // creates an immediate 1-move winning threat at the gap cell.
+  // creates an immediate 1-move winning threat at the gap cell unless blocked at both ends.
   if (combinedLen >= winLength - 1) {
+    if (blockTwoEnds && winLength >= 5 && outerOpenEnds === 0) return 0;
     return outerOpenEnds === 2 ? 12_000 : 7_200;
   }
   // Broken open-3 (e.g., _X_XX_) is nearly as dangerous as a contiguous open-3.
@@ -285,14 +287,16 @@ function evaluatePointForMark(
       score += scoreGappedRun(
         total + fwdAfterGap,
         (bwdOpen ? 1 : 0) + (fwdAfterGapOpen ? 1 : 0),
-        winLength
+        winLength,
+        blockTwoEnds
       );
     }
     if (bwdAfterGap > 0) {
       score += scoreGappedRun(
         total + bwdAfterGap,
         (fwdOpen ? 1 : 0) + (bwdAfterGapOpen ? 1 : 0),
-        winLength
+        winLength,
+        blockTwoEnds
       );
     }
   }
@@ -372,7 +376,8 @@ function evaluatePatternScore(
             const gappedVal = scoreGappedRun(
               len + lenAfter,
               (startOpen ? 1 : 0) + (afterEndOpen ? 1 : 0),
-              winLength
+              winLength,
+              blockTwoEnds
             );
             if (gappedVal > val) {
               val = gappedVal;

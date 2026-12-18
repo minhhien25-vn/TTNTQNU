@@ -49,7 +49,6 @@ export interface GameCatalogItem {
   shortTitle: string;
   description: string;
   playersLabel: string;
-  durationLabel: string;
   minPlayers: number;
   maxPlayers: number;
   is1v1: boolean;
@@ -62,7 +61,6 @@ export const GAME_CATALOG: GameCatalogItem[] = [
     shortTitle: 'Caro',
     description: 'Chiến thuật xếp hàng 3×3, 10×10, 20×20 với đồng hồ lượt đi.',
     playersLabel: '1v1',
-    durationLabel: '~1–3 phút',
     minPlayers: 2,
     maxPlayers: 2,
     is1v1: true,
@@ -73,7 +71,6 @@ export const GAME_CATALOG: GameCatalogItem[] = [
     shortTitle: 'Connect 4',
     description: 'Thả xu trọng lực, giăng bẫy xếp 4 quân liên tiếp.',
     playersLabel: '1v1',
-    durationLabel: '~1–2 phút',
     minPlayers: 2,
     maxPlayers: 2,
     is1v1: true,
@@ -84,7 +81,6 @@ export const GAME_CATALOG: GameCatalogItem[] = [
     shortTitle: 'Typing',
     description: 'Đua tốc độ gõ phím đồng bộ Tiếng Anh theo thời gian thực.',
     playersLabel: '2–6 người',
-    durationLabel: '~1–2 phút',
     minPlayers: 2,
     maxPlayers: 6,
     is1v1: false,
@@ -95,7 +91,6 @@ export const GAME_CATALOG: GameCatalogItem[] = [
     shortTitle: 'Dò Mìn',
     description: 'Cùng một bản đồ seed — ai mở hết ô an toàn trước thắng.',
     playersLabel: '2–4 người',
-    durationLabel: '~2–4 phút',
     minPlayers: 2,
     maxPlayers: 4,
     is1v1: false,
@@ -106,7 +101,6 @@ export const GAME_CATALOG: GameCatalogItem[] = [
     shortTitle: 'Snake',
     description: 'Đấu trường Tron & rắn săn mồi cắt đầu sinh tồn.',
     playersLabel: '2–8 người',
-    durationLabel: '~1–3 phút',
     minPlayers: 2,
     maxPlayers: 8,
     is1v1: false,
@@ -117,7 +111,6 @@ export const GAME_CATALOG: GameCatalogItem[] = [
     shortTitle: 'Đấu Trí',
     description: 'Trả lời nhanh kiến thức, toán nhẩm, quốc kỳ & thủ đô — đúng càng nhanh điểm càng cao.',
     playersLabel: '2–6 người',
-    durationLabel: '~2–3 phút',
     minPlayers: 2,
     maxPlayers: 6,
     is1v1: false,

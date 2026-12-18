@@ -8,6 +8,7 @@ import {
   getMinesweeperWinReason,
   getQuizWinReason,
   getSnakeWinReason,
+  getTypingWinReason,
   sanitizeRoomConfig,
 } from '../game/matchController';
 import { stepMinesweeperBot, type MinesweeperGameState } from '../game/minesweeper';
@@ -56,7 +57,7 @@ export function useSoloEngine(profile: UserProfile | null) {
   roomRef.current = soloRoom;
 
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const botTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const botTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   const nextRoundTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const quizScheduledRef = useRef<number>(-1);
   const lastTickAtRef = useRef<number>(Date.now());
@@ -67,11 +68,19 @@ export function useSoloEngine(profile: UserProfile | null) {
       tickRef.current = null;
     }
     for (const t of botTimersRef.current) clearTimeout(t);
-    botTimersRef.current = [];
+    botTimersRef.current.clear();
     if (nextRoundTimerRef.current) {
       clearTimeout(nextRoundTimerRef.current);
       nextRoundTimerRef.current = null;
     }
+  }, []);
+
+  const scheduleBotTimeout = useCallback((fn: () => void, delayMs: number) => {
+    const t = setTimeout(() => {
+      botTimersRef.current.delete(t);
+      fn();
+    }, delayMs);
+    botTimersRef.current.add(t);
   }, []);
 
   const startRoundInternal = useCallback(
@@ -161,7 +170,7 @@ export function useSoloEngine(profile: UserProfile | null) {
       if (bot) {
         const labels = ['GG', 'Hay lắm', 'Ván nữa!'];
         const chosen = labels[Math.floor(Math.random() * labels.length)];
-        const rt = setTimeout(() => {
+        scheduleBotTimeout(() => {
           setSoloReactions((prev) => [
             ...prev.slice(-6),
             {
@@ -174,7 +183,6 @@ export function useSoloEngine(profile: UserProfile | null) {
             },
           ]);
         }, 700);
-        botTimersRef.current.push(rt);
       }
 
       if (!isSeriesOver) {
@@ -185,7 +193,7 @@ export function useSoloEngine(profile: UserProfile | null) {
         }, 4500);
       }
     },
-    [clearTimers, startRoundInternal]
+    [clearTimers, scheduleBotTimeout, startRoundInternal]
   );
 
   const sendSoloAction = useCallback(
@@ -205,7 +213,12 @@ export function useSoloEngine(profile: UserProfile | null) {
         payload,
         now
       );
-      if (!outcome.changed) return;
+      if (!outcome.changed) {
+        if (outcome.resyncSender) {
+          setSoloRoom({ ...cur, serverTime: now });
+        }
+        return;
+      }
 
       const nextRoom: RoomSnapshot = { ...cur, gameState: outcome.nextState, serverTime: now };
       roomRef.current = nextRoom;
@@ -218,6 +231,22 @@ export function useSoloEngine(profile: UserProfile | null) {
     [profile, finalizeSoloRound]
   );
 
+  // Derived scalar keys so AI scheduling does not re-run on every Snake/Typing/Minesweeper tick
+  const turnKey =
+    soloRoom && soloRoom.status === 'playing' && (soloRoom.gameId === 'caro' || soloRoom.gameId === 'connect4')
+      ? (() => {
+          const st = soloRoom.gameState as CaroState | Connect4State;
+          return `${st.currentTurn}:${st.moveCount}:${st.winnerSlot ?? ''}`;
+        })()
+      : '';
+  const quizScheduleKey =
+    soloRoom && soloRoom.status === 'playing' && soloRoom.gameId === 'quiz'
+      ? (() => {
+          const st = soloRoom.gameState as QuizBattleState;
+          return `${st.phase}:${st.currentIndex}`;
+        })()
+      : '';
+
   useEffect(() => {
     if (!soloRoom || soloRoom.status !== 'playing') return;
 
@@ -226,7 +255,7 @@ export function useSoloEngine(profile: UserProfile | null) {
       if (st.winnerSlot !== null) return;
       const activePlayer = soloRoom.players.find((p) => p.slotIndex === st.currentTurn);
       if (activePlayer?.isBot) {
-        const t = setTimeout(() => {
+        scheduleBotTimeout(() => {
           const latest = roomRef.current;
           if (!latest || latest.status !== 'playing') return;
           const curSt = latest.gameState as CaroState;
@@ -238,7 +267,6 @@ export function useSoloEngine(profile: UserProfile | null) {
           );
           sendSoloAction({ index: idx }, activePlayer.id);
         }, 420);
-        botTimersRef.current.push(t);
       }
     }
 
@@ -247,7 +275,7 @@ export function useSoloEngine(profile: UserProfile | null) {
       if (st.winnerSlot !== null) return;
       const activePlayer = soloRoom.players.find((p) => p.slotIndex === st.currentTurn);
       if (activePlayer?.isBot) {
-        const t = setTimeout(() => {
+        scheduleBotTimeout(() => {
           const latest = roomRef.current;
           if (!latest || latest.status !== 'playing') return;
           const curSt = latest.gameState as Connect4State;
@@ -259,7 +287,6 @@ export function useSoloEngine(profile: UserProfile | null) {
           );
           sendSoloAction({ col }, activePlayer.id);
         }, 450);
-        botTimersRef.current.push(t);
       }
     }
 
@@ -269,23 +296,24 @@ export function useSoloEngine(profile: UserProfile | null) {
         quizScheduledRef.current = st.currentIndex;
         const q = st.questions[st.currentIndex];
         if (q) {
+          const remainingMs = Math.max(250, st.questionDeadline - Date.now());
           for (const p of soloRoom.players) {
             if (!p.isBot || !st.players[p.id]?.alive) continue;
             const plan = getQuizBotPlan(p.botDifficulty ?? 'medium', q.correctIndex);
+            const delayMs = Math.min(plan.delayMs, Math.max(200, remainingMs - 150));
             const qIdx = st.currentIndex;
-            const t = setTimeout(() => {
+            scheduleBotTimeout(() => {
               const latest = roomRef.current;
               if (!latest || latest.status !== 'playing') return;
               const cur = latest.gameState as QuizBattleState;
               if (cur.phase !== 'question' || cur.currentIndex !== qIdx) return;
               sendSoloAction({ optionIndex: plan.optionIndex }, p.id);
-            }, plan.delayMs);
-            botTimersRef.current.push(t);
+            }, delayMs);
           }
         }
       }
     }
-  }, [soloRoom?.status, soloRoom?.roundNumber, soloRoom?.gameState, sendSoloAction]);
+  }, [soloRoom?.gameId, soloRoom?.status, soloRoom?.roundNumber, turnKey, quizScheduleKey, scheduleBotTimeout, sendSoloAction]);
 
   useEffect(() => {
     if (!soloRoom || soloRoom.status !== 'playing') {
@@ -334,7 +362,7 @@ export function useSoloEngine(profile: UserProfile | null) {
         roomRef.current = nextRoom;
         setSoloRoom(nextRoom);
         if (st.winnerId) {
-          finalizeSoloRound(nextRoom, st.winnerId, 'Hoàn thành đoạn văn nhanh nhất');
+          finalizeSoloRound(nextRoom, st.winnerId, getTypingWinReason(st));
         }
       }, 180);
     } else if (gameId === 'minesweeper') {

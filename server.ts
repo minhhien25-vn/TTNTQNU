@@ -193,7 +193,7 @@ if (isDirectEntry) {
     .then((running) => {
       const PORT = Number(process.env.PORT) || 3000;
       running.httpServer.listen(PORT, '0.0.0.0', () => {
-        console.log(`San Giay server listening on http://0.0.0.0:${PORT}`);
+        console.log(`TTNTQNU server listening on http://0.0.0.0:${PORT}`);
       });
 
       const handleShutdown = (signal: string) => {

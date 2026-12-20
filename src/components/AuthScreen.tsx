@@ -74,7 +74,7 @@ export const AuthScreen: React.FC<{
           <div className="inline-flex items-center justify-center gap-2.5">
             <BrandLogoMark size={26} />
             <span className="font-display text-2xl font-bold tracking-tight" style={{ color: 'var(--text)' }}>
-              Sân Giấy
+              TTNTQNU
             </span>
           </div>
           <p className="text-sm" style={{ color: 'var(--text-muted)' }}>

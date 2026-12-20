@@ -33,7 +33,7 @@ export const HomeArenaView: React.FC<{
             className="text-3xl sm:text-4xl font-bold tracking-tight leading-tight"
             style={{ color: 'var(--text)' }}
           >
-            Đấu trường đối kháng trực tuyến trên nền giấy tối giản.
+            Đấu trường đối kháng trực tuyến.
           </h1>
           <p className="mt-3 text-sm sm:text-base leading-relaxed" style={{ color: 'var(--text-muted)' }}>
             Ghép trận thời gian thực, mở phòng riêng mời bạn bè qua mã 4 số hoặc rèn luyện tức thì cùng máy AI 3 cấp độ.

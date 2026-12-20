@@ -45,7 +45,7 @@ export const SettingsModal: React.FC<{
       <div className="flex items-center justify-between gap-4 pb-4 border-b" style={{ borderColor: 'var(--border)' }}>
         <div>
           <p className="text-sm font-semibold" style={{ color: 'var(--text)' }}>
-            Chế độ hiển thị (Paper Minimal)
+            Chế độ hiển thị (Paper)
           </p>
           <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
             {theme === 'light' ? 'Đang dùng Giấy Sáng (Light)' : 'Đang dùng Giấy Tối dịu (Soft Dark)'}
@@ -159,7 +159,7 @@ export const ProfileModal: React.FC<{
   return (
     <Modal
       open={open}
-      title={initialProfile ? 'Hồ sơ người chơi' : 'Chào mừng đến Sân Giấy'}
+      title={initialProfile ? 'Hồ sơ người chơi' : 'Chào mừng đến TTNTQNU'}
       onClose={canClose ? onClose : undefined}
     >
       <form onSubmit={handleSubmit} className="space-y-5">

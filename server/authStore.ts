@@ -34,6 +34,12 @@ interface StoredSession {
 }
 
 const DEFAULT_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+// Dummy salt (16 bytes hex) & hash (64 bytes hex) used when login username does not exist
+// so scrypt + timingSafeEqual always execute in constant work regardless of user existence.
+const DUMMY_PASSWORD_SALT = 'a7e3b94f12c08d56e41f9b3a702c5d8e';
+const DUMMY_PASSWORD_HASH =
+  '9f4c2b8e1a7d3065c8e4f1a92d6b7035e1c8a4f2d7b93065a2e4c8f1d7b30956' +
+  '4b8e2f1a9c7d3056e8a4c2f91b7d3065c4e8a2f1d9b73056a8e4c2f1d7b90365';
 
 function atomicWriteFileSync(filePath: string, data: string): void {
   const tmpPath = `${filePath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
@@ -321,8 +327,13 @@ export class AuthStore {
         const rawUsername = req.body.username.trim();
         const password = req.body.password;
         const user = this.usersByUsername.get(rawUsername.toLowerCase());
+        const passwordValid = await verifyPassword(
+          password,
+          user ? user.passwordSalt : DUMMY_PASSWORD_SALT,
+          user ? user.passwordHash : DUMMY_PASSWORD_HASH
+        );
 
-        if (!user || !(await verifyPassword(password, user.passwordSalt, user.passwordHash))) {
+        if (!user || !passwordValid) {
           res.status(401).json({ error: 'Sai tên đăng nhập hoặc mật khẩu.' });
           return;
         }

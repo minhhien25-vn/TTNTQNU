@@ -78,7 +78,7 @@ async function startTestServer(extra?: {
   wsUrl: string;
   tmpDir: string;
 }> {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'san-giay-test-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ttntqnu-test-'));
   const srv = await createAppServer({
     dataDir: tmpDir,
     enableVite: false,

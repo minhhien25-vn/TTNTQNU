@@ -352,11 +352,32 @@ export function useSoloEngine(profile: UserProfile | null) {
         lastTickAtRef.current = now;
         let st = cur.gameState as TypingRaceState;
         if (now < st.countdownEnd) return;
-        if (!st.startedAt) st = { ...st, startedAt: st.countdownEnd };
+        let changed = false;
+        if (!st.startedAt) {
+          st = { ...st, startedAt: st.countdownEnd };
+          changed = true;
+        }
         for (const p of cur.players) {
           if (p.isBot && !st.players[p.id]?.finished) {
+            const prev = st.players[p.id];
             st = stepTypingBot(st, p.id, p.botDifficulty ?? 'medium', dt, now);
+            const next = st.players[p.id];
+            if (
+              next.progressIndex !== prev.progressIndex ||
+              next.stageIndex !== prev.stageIndex ||
+              next.wpm !== prev.wpm ||
+              next.accuracy !== prev.accuracy ||
+              next.finished !== prev.finished
+            ) {
+              changed = true;
+            }
           }
+        }
+        if (!changed && !st.winnerId) {
+          if (st !== cur.gameState) {
+            roomRef.current = { ...cur, gameState: st };
+          }
+          return;
         }
         const nextRoom = { ...cur, gameState: st, serverTime: now };
         roomRef.current = nextRoom;
@@ -373,10 +394,29 @@ export function useSoloEngine(profile: UserProfile | null) {
         const dt = Math.min(450, now - lastTickAtRef.current);
         lastTickAtRef.current = now;
         let st = cur.gameState as MinesweeperGameState;
+        let changed = false;
         for (const p of cur.players) {
           if (p.isBot) {
+            const prev = st.players[p.id];
             st = stepMinesweeperBot(st, p.id, p.botDifficulty ?? 'medium', dt, now);
+            const next = st.players[p.id];
+            if (
+              next.revealedSafeCount !== prev.revealedSafeCount ||
+              next.flagCount !== prev.flagCount ||
+              next.eliminated !== prev.eliminated ||
+              next.finished !== prev.finished ||
+              next.frozenUntil !== prev.frozenUntil ||
+              next.penalties !== prev.penalties
+            ) {
+              changed = true;
+            }
           }
+        }
+        if (!changed && !st.winnerId) {
+          if (st !== cur.gameState) {
+            roomRef.current = { ...cur, gameState: st };
+          }
+          return;
         }
         const nextRoom = { ...cur, gameState: st, serverTime: now };
         roomRef.current = nextRoom;

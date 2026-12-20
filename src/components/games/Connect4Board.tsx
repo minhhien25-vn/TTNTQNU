@@ -223,7 +223,7 @@ export const Connect4Board: React.FC<{
             })}
           </div>
 
-          {/* Flat Paper Minimal punch-through frame */}
+          {/* Flat paper punch-through frame */}
           <svg
             viewBox={`0 0 ${vbWidth} ${vbHeight}`}
             className="absolute inset-0 w-full h-full pointer-events-none"

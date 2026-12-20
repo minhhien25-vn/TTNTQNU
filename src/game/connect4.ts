@@ -267,6 +267,12 @@ interface C4TTEntry {
   flag: 'exact' | 'lower' | 'upper';
 }
 
+interface C4SearchBudget {
+  deadlineMs: number;
+  nodes: number;
+  aborted: boolean;
+}
+
 const C4_TT_MAX_ENTRIES = 60_000;
 
 function alphaBetaC4(
@@ -281,8 +287,15 @@ function alphaBetaC4(
   aiBits: bigint,
   oppBits: bigint,
   bitShift: bigint,
-  tt: Map<bigint, C4TTEntry>
+  tt: Map<bigint, C4TTEntry>,
+  budget: C4SearchBudget
 ): number {
+  budget.nodes++;
+  if ((budget.nodes & 255) === 0 && Date.now() >= budget.deadlineMs) {
+    budget.aborted = true;
+    return evaluateC4Board(board, cols, rows, aiMark);
+  }
+
   const alphaOrig = alpha;
   const betaOrig = beta;
   const ttKey = (aiBits << bitShift) | oppBits | (maximizing ? 1n << (bitShift * 2n) : 0n);
@@ -322,10 +335,12 @@ function alphaBetaC4(
           aiBits | (1n << BigInt(idx)),
           oppBits,
           bitShift,
-          tt
+          tt,
+          budget
         );
       }
       board[idx] = 0;
+      if (budget.aborted) return best;
       if (val > best) best = val;
       if (best > alpha) alpha = best;
       if (alpha >= beta) break;
@@ -352,17 +367,19 @@ function alphaBetaC4(
           aiBits,
           oppBits | (1n << BigInt(idx)),
           bitShift,
-          tt
+          tt,
+          budget
         );
       }
       board[idx] = 0;
+      if (budget.aborted) return best;
       if (val < best) best = val;
       if (best < beta) beta = best;
       if (alpha >= beta) break;
     }
   }
 
-  if (tt.size < C4_TT_MAX_ENTRIES) {
+  if (!budget.aborted && tt.size < C4_TT_MAX_ENTRIES) {
     const flag: C4TTEntry['flag'] =
       best <= alphaOrig ? 'upper' : best >= betaOrig ? 'lower' : 'exact';
     tt.set(ttKey, { depth, score: best, flag });
@@ -374,7 +391,8 @@ export function pickConnect4AIMove(
   state: Connect4State,
   aiSlot: 0 | 1,
   difficulty: AIDifficulty,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  timeBudgetMs?: number
 ): number {
   const validCols = getOrderedValidCols(state.board, state.cols);
   if (validCols.length === 0) return 0;
@@ -434,33 +452,65 @@ export function pickConnect4AIMove(
     else if (board[i] === oppMark) oppBits |= 1n << BigInt(i);
   }
   const bitShift = BigInt(state.cols * state.rows);
-  const depth = difficulty === 'medium' ? 4 : 6;
+  const maxDepth = difficulty === 'medium' ? 4 : 6;
+  const budgetMs = timeBudgetMs ?? (difficulty === 'hard' ? 140 : 60);
+  const budget: C4SearchBudget = {
+    deadlineMs: Date.now() + budgetMs,
+    nodes: 0,
+    aborted: false,
+  };
   const tt = new Map<bigint, C4TTEntry>();
   let bestCol = validCols[0];
-  let bestScore = -Infinity;
+  let hasCompletedDepth = false;
 
-  for (const col of validCols) {
-    const row = findDropRow(board, state.cols, state.rows, col);
-    const idx = row * state.cols + col;
-    board[idx] = aiMark;
-    const score = alphaBetaC4(
-      board,
-      state.cols,
-      state.rows,
-      depth - 1,
-      -Infinity,
-      Infinity,
-      false,
-      aiMark,
-      aiBits | (1n << BigInt(idx)),
-      oppBits,
-      bitShift,
-      tt
-    );
-    board[idx] = 0;
-    if (score > bestScore) {
-      bestScore = score;
-      bestCol = col;
+  // Iterative deepening with PV move ordering so time cutoff always yields a complete best move
+  for (let depth = 2; depth <= maxDepth; depth++) {
+    const rootCols = [bestCol, ...validCols.filter((c) => c !== bestCol)];
+    let iterBestCol = rootCols[0];
+    let iterBestScore = -Infinity;
+    let evaluatedAny = false;
+
+    for (const col of rootCols) {
+      if (Date.now() >= budget.deadlineMs && (hasCompletedDepth || evaluatedAny)) {
+        budget.aborted = true;
+        break;
+      }
+      const row = findDropRow(board, state.cols, state.rows, col);
+      const idx = row * state.cols + col;
+      board[idx] = aiMark;
+      const score = alphaBetaC4(
+        board,
+        state.cols,
+        state.rows,
+        depth - 1,
+        -Infinity,
+        Infinity,
+        false,
+        aiMark,
+        aiBits | (1n << BigInt(idx)),
+        oppBits,
+        bitShift,
+        tt,
+        budget
+      );
+      board[idx] = 0;
+      if (budget.aborted) break;
+      evaluatedAny = true;
+      if (score > iterBestScore) {
+        iterBestScore = score;
+        iterBestCol = col;
+      }
+    }
+
+    if (!budget.aborted) {
+      bestCol = iterBestCol;
+      hasCompletedDepth = true;
+      if (iterBestScore >= 90_000) break; // forced win found
+    } else {
+      if (!hasCompletedDepth && evaluatedAny) {
+        bestCol = iterBestCol;
+      }
+      break;
     }
   }
   return bestCol;

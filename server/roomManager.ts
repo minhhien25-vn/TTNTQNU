@@ -64,9 +64,11 @@ const BOT_NAMES = [
 
 const RECONNECT_GRACE_MS = 20_000;
 const MULTIPLAYER_QUICKMATCH_FALLBACK_MS = 8_000;
+const DEFAULT_DIRECTORY_THROTTLE_MS = 250;
 
 export interface RoomManagerOptions {
   reconnectGraceMs?: number;
+  directoryThrottleMs?: number;
 }
 
 interface ClientSession {
@@ -119,6 +121,7 @@ function normalizeRoomCode(raw: string): string {
 export class RoomManager {
   private readonly authStore: AuthStore;
   private readonly reconnectGraceMs: number;
+  private readonly directoryThrottleMs: number;
   private readonly clientsByWs = new Map<WebSocket, ClientSession>();
   private readonly clientsByPlayerId = new Map<string, ClientSession>();
   private readonly rooms = new Map<string, ServerRoom>();
@@ -131,10 +134,15 @@ export class RoomManager {
   private readonly seenTypingByUser = new Map<string, Set<string>>();
   private readonly seenQuizByUser = new Map<string, Set<string>>();
   private matchmakingInterval: ReturnType<typeof setInterval> | null = null;
+  private directoryBroadcastTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastDirectoryBroadcastAt = 0;
+  private lastDirectoryMsg: string | null = null;
+  private directorySyncedSockets = new WeakSet<WebSocket>();
 
   constructor(authStore: AuthStore, opts: RoomManagerOptions = {}) {
     this.authStore = authStore;
     this.reconnectGraceMs = opts.reconnectGraceMs ?? RECONNECT_GRACE_MS;
+    this.directoryThrottleMs = opts.directoryThrottleMs ?? DEFAULT_DIRECTORY_THROTTLE_MS;
     this.matchmakingInterval = setInterval(() => this.tickMatchmaking(), 1000);
   }
 
@@ -147,6 +155,12 @@ export class RoomManager {
       clearInterval(this.matchmakingInterval);
       this.matchmakingInterval = null;
     }
+    if (this.directoryBroadcastTimer) {
+      clearTimeout(this.directoryBroadcastTimer);
+      this.directoryBroadcastTimer = null;
+    }
+    this.lastDirectoryMsg = null;
+    this.directorySyncedSockets = new WeakSet<WebSocket>();
     for (const room of this.rooms.values()) {
       this.clearRoomTimers(room);
       for (const t of room.disconnectTimers.values()) clearTimeout(t);
@@ -250,14 +264,40 @@ export class RoomManager {
   }
 
   public broadcastUsersDirectory(): void {
+    if (this.directoryBroadcastTimer) return;
+    const elapsed = Date.now() - this.lastDirectoryBroadcastAt;
+    const delay =
+      this.directoryThrottleMs <= 0 || elapsed >= this.directoryThrottleMs
+        ? 0
+        : this.directoryThrottleMs - elapsed;
+    this.directoryBroadcastTimer = setTimeout(() => this.flushUsersDirectory(), delay);
+  }
+
+  private flushUsersDirectory(): void {
+    this.directoryBroadcastTimer = null;
+    if (this.clientsByPlayerId.size === 0) return;
     const msg = JSON.stringify({
       type: 'users_directory',
       payload: this.getUsersDirectory(),
     } satisfies ServerMessage);
+    const changed = msg !== this.lastDirectoryMsg;
+    if (changed) {
+      this.lastDirectoryMsg = msg;
+      this.directorySyncedSockets = new WeakSet<WebSocket>();
+    }
+    let sentAny = false;
     for (const session of this.clientsByPlayerId.values()) {
-      if (session.ws.readyState === WebSocket.OPEN) {
+      if (
+        session.ws.readyState === WebSocket.OPEN &&
+        (changed || !this.directorySyncedSockets.has(session.ws))
+      ) {
         session.ws.send(msg);
+        this.directorySyncedSockets.add(session.ws);
+        sentAny = true;
       }
+    }
+    if (sentAny) {
+      this.lastDirectoryBroadcastAt = Date.now();
     }
   }
 
@@ -295,7 +335,6 @@ export class RoomManager {
         session.ws.send(msg);
       }
     }
-    this.broadcastUsersDirectory();
   }
 
   private sanitizeGameStateForPlayer(room: ServerRoom, viewerId: string): unknown {
@@ -452,7 +491,7 @@ export class RoomManager {
     this.transferHostIfNeeded(room);
   }
 
-  private cleanupRoomIfEmpty(room: ServerRoom): void {
+  private cleanupRoomIfEmpty(room: ServerRoom, notify = true): boolean {
     const hasHumans = room.players.some((p) => !p.isBot);
     if (!hasHumans) {
       this.clearRoomTimers(room);
@@ -460,8 +499,13 @@ export class RoomManager {
       room.disconnectTimers.clear();
       room.aiTakeoverOriginals.clear();
       this.rooms.delete(room.code);
-      this.broadcastOnlineStats();
+      if (notify) {
+        this.broadcastOnlineStats();
+        this.broadcastUsersDirectory();
+      }
+      return true;
     }
+    return false;
   }
 
   private findNextFreeSlot(room: ServerRoom): number {
@@ -923,11 +967,13 @@ export class RoomManager {
     }
   }
 
-  private removePlayerFromQueue(playerId: string): void {
+  private removePlayerFromQueue(playerId: string, notify = true): void {
     const idx = this.matchmakingQueue.findIndex((t) => t.playerId === playerId);
     if (idx !== -1) {
       this.matchmakingQueue.splice(idx, 1);
-      this.broadcastOnlineStats();
+      if (notify) {
+        this.broadcastOnlineStats();
+      }
     }
   }
 
@@ -953,7 +999,7 @@ export class RoomManager {
     if (matching.length >= targetSize || canStartWithMin) {
       const picked = matching.slice(0, Math.min(matching.length, targetSize));
       for (const ticket of picked) {
-        this.removePlayerFromQueue(ticket.playerId);
+        this.removePlayerFromQueue(ticket.playerId, false);
       }
 
       const host = picked[0];
@@ -1113,7 +1159,7 @@ export class RoomManager {
     return false;
   }
 
-  private leaveCurrentRoom(session: ClientSession, voluntary: boolean): void {
+  private leaveCurrentRoom(session: ClientSession, voluntary: boolean, notify = true): void {
     if (!session.roomCode) return;
     const room = this.rooms.get(session.roomCode);
     session.roomCode = null;
@@ -1155,8 +1201,11 @@ export class RoomManager {
       if (!alreadyHandledBroadcast) {
         this.broadcastRoom(room);
       }
-      this.cleanupRoomIfEmpty(room);
-      this.broadcastOnlineStats();
+      this.cleanupRoomIfEmpty(room, false);
+      if (notify) {
+        this.broadcastOnlineStats();
+        this.broadcastUsersDirectory();
+      }
       return;
     }
 
@@ -1202,6 +1251,7 @@ export class RoomManager {
         }
         this.broadcastRoom(room);
         this.broadcastOnlineStats();
+        this.broadcastUsersDirectory();
       } else {
         const disconnectedName = p.nickname;
         room.players = room.players.filter((x) => x.id !== p.id);
@@ -1214,11 +1264,14 @@ export class RoomManager {
             remaining?.id ?? null,
             `${disconnectedName} mất kết nối quá 20 giây`
           );
-          this.cleanupRoomIfEmpty(room);
+          this.cleanupRoomIfEmpty(room, false);
+          this.broadcastOnlineStats();
           return;
         }
         this.broadcastRoom(room);
-        this.cleanupRoomIfEmpty(room);
+        this.cleanupRoomIfEmpty(room, false);
+        this.broadcastOnlineStats();
+        this.broadcastUsersDirectory();
       }
     }, this.reconnectGraceMs);
 
@@ -1288,8 +1341,6 @@ export class RoomManager {
       this.clientsByWs.set(ws, session);
       this.clientsByPlayerId.set(playerId, session);
 
-      this.broadcastOnlineStats();
-
       if (restoredRoomCode) {
         const room = this.rooms.get(restoredRoomCode);
         const p = room?.players.find((x) => x.id === playerId);
@@ -1308,9 +1359,11 @@ export class RoomManager {
             p.avatarId = authedUser.avatarId;
           }
           this.broadcastRoom(room);
-          this.broadcastOnlineStats();
         }
       }
+
+      this.broadcastOnlineStats();
+      this.broadcastUsersDirectory();
       return;
     }
 
@@ -1327,8 +1380,9 @@ export class RoomManager {
         sendJson(ws, { type: 'error', payload: { message: 'Trò chơi không hợp lệ.' } });
         return;
       }
-      this.leaveCurrentRoom(session, true);
-      this.removePlayerFromQueue(session.playerId);
+      const leftRoom = Boolean(session.roomCode);
+      this.leaveCurrentRoom(session, true, false);
+      this.removePlayerFromQueue(session.playerId, false);
       const rawOverrides = (msg.payload?.configOverrides ?? {}) as Partial<RoomConfig>;
       const safeConfig = sanitizeRoomConfig(gameId, getDefaultConfig(gameId), rawOverrides);
       const configKey = getMatchmakingConfigKey(gameId, safeConfig);
@@ -1343,6 +1397,9 @@ export class RoomManager {
         joinedAt: Date.now(),
       });
       this.broadcastOnlineStats();
+      if (leftRoom) {
+        this.broadcastUsersDirectory();
+      }
       this.tryMatchmaking(gameId, configKey, false);
       return;
     }
@@ -1366,13 +1423,14 @@ export class RoomManager {
         sendJson(ws, { type: 'error', payload: { message: 'Trò chơi không hợp lệ.' } });
         return;
       }
-      this.leaveCurrentRoom(session, true);
-      this.removePlayerFromQueue(session.playerId);
+      this.leaveCurrentRoom(session, true, false);
+      this.removePlayerFromQueue(session.playerId, false);
       const overrides = (msg.payload?.configOverrides ?? {}) as Partial<RoomConfig>;
       const room = this.createRoomInstance(gameId, session, overrides);
       session.roomCode = room.code;
       this.broadcastRoom(room);
       this.broadcastOnlineStats();
+      this.broadcastUsersDirectory();
       return;
     }
 
@@ -1393,9 +1451,9 @@ export class RoomManager {
       );
       if (existing) {
         if (session.roomCode && session.roomCode !== room.code) {
-          this.leaveCurrentRoom(session, true);
+          this.leaveCurrentRoom(session, true, false);
         }
-        this.removePlayerFromQueue(session.playerId);
+        this.removePlayerFromQueue(session.playerId, false);
         const timer = room.disconnectTimers.get(session.playerId);
         if (timer) {
           clearTimeout(timer);
@@ -1412,6 +1470,7 @@ export class RoomManager {
         session.roomCode = room.code;
         this.broadcastRoom(room);
         this.broadcastOnlineStats();
+        this.broadcastUsersDirectory();
         return;
       }
       if (room.status !== 'lobby') {
@@ -1424,8 +1483,8 @@ export class RoomManager {
         return;
       }
 
-      this.leaveCurrentRoom(session, true);
-      this.removePlayerFromQueue(session.playerId);
+      this.leaveCurrentRoom(session, true, false);
+      this.removePlayerFromQueue(session.playerId, false);
       room.players.push({
         id: session.playerId,
         nickname: session.nickname,
@@ -1441,6 +1500,7 @@ export class RoomManager {
       session.roomCode = room.code;
       this.broadcastRoom(room);
       this.broadcastOnlineStats();
+      this.broadcastUsersDirectory();
       return;
     }
 
@@ -1491,6 +1551,7 @@ export class RoomManager {
       }
       this.broadcastRoom(room);
       this.broadcastOnlineStats();
+      this.broadcastUsersDirectory();
       return;
     }
 
@@ -1551,6 +1612,7 @@ export class RoomManager {
               }
               this.broadcastRoom(room);
               this.broadcastOnlineStats();
+              this.broadcastUsersDirectory();
               return;
             }
             room.roundNumber = 0;
@@ -1582,6 +1644,7 @@ export class RoomManager {
       }
       this.broadcastRoom(room);
       this.broadcastOnlineStats();
+      this.broadcastUsersDirectory();
       return;
     }
 
@@ -1653,9 +1716,10 @@ export class RoomManager {
     this.clientsByWs.delete(ws);
     if (this.clientsByPlayerId.get(session.playerId)?.ws === ws) {
       this.clientsByPlayerId.delete(session.playerId);
-      this.removePlayerFromQueue(session.playerId);
-      this.leaveCurrentRoom(session, false);
+      this.removePlayerFromQueue(session.playerId, false);
+      this.leaveCurrentRoom(session, false, false);
       this.broadcastOnlineStats();
+      this.broadcastUsersDirectory();
     }
   }
 }

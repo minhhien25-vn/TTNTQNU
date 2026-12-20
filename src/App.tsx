@@ -313,7 +313,7 @@ export default function App() {
             <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
               <BrandLogoMark size={22} />
               <span className="font-display text-lg font-bold tracking-tight" style={{ color: 'var(--text)' }}>
-                Sân Giấy
+                TTNTQNU
               </span>
             </div>
           )}
